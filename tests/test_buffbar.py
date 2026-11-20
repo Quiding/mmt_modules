@@ -990,6 +990,7 @@ print(lua.eval(r"""function(m)
   MMT.Resolve = function(k) return k end
   local bs = { name = "Battle Shout*" }
   m.ScanGroup()
+  assert(m.M.store.selfDur and m.M.store.selfDur["Battle Shout"] == 120, "Battle Shout length not kept for later sessions")
   hide = true
   m.ScanGroup()
   now = 1050

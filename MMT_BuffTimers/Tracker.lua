@@ -77,6 +77,7 @@ local hidden = {}   -- [unit] = true: last read was hidden
 local ticker
 
 local seenDur = {}  -- [buff name] = its length last seen readable (for the casts below)
+local SelfBuff     -- (below)
 
 local function Fighting(unit)
     if InCombatLockdown and InCombatLockdown() then return true end
@@ -251,6 +252,8 @@ local function ScanUnit(unit)
         local start = (duration and duration > 0 and expiration) and (expiration - duration) or nil
         if duration and duration > 0 then
             seenDur[name] = duration
+            -- kept across sessions: a buff first cast in combat after login still counts
+            if SelfBuff(name) then M.store.selfDur = M.store.selfDur or {}; M.store.selfDur[name] = duration end
             -- timed buffs, kept across sessions (Live.lua gates their icon on the time left)
             if Tracked(name) then
                 M.store.timed = M.store.timed or {}
@@ -332,9 +335,9 @@ end)
 -- replaces the old one (Judgement does NOT use it up on Forever), so its timer stays exact.
 local SELF = { "^Seal of ", "^Aspect of the ", "^Battle Shout$", "^Inner Fire$", "^Righteous Fury$",
     "^Lightning Shield$", "^Demon Skin$", "^Demon Armor$", "^Frost Armor$", "^Ice Armor$", "^Mage Armor$" }
-local SELF_DUR = { ["^Seal of "] = 30 }   -- before one was ever seen readable
+local SELF_DUR = { ["^Seal of "] = 30, ["^Battle Shout$"] = 180 }   -- before one was ever seen readable
 
-local function SelfBuff(name)
+SelfBuff = function(name)
     for _, p in ipairs(SELF) do if name:find(p) then return p end end
 end
 
@@ -381,7 +384,7 @@ function mod.SelfCast(unit, spellID)
     name = mod.Canonical(name)
     local p = SelfBuff(name)
     if not p then return end
-    local dur = seenDur[name] or SELF_DUR[p]
+    local dur = seenDur[name] or (M.store.selfDur and M.store.selfDur[name]) or SELF_DUR[p]
     if not dur then return end
     Start(UnitKey(unit), name, dur, mod.SpellIcon(spellID))
     -- the other clients don't see this cast in combat: one message per own cast
