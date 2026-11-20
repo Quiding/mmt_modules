@@ -252,6 +252,12 @@ print(lua.eval(r'''function(m)
   assert(w("Warr-B", 150, fury) == "no shield for this spec", "shield for Fury")
   assert(w("Warr-B", 150, { name = "Warrior: Protection" }) == nil, "shield for Protection")
   assert(m.SpecSkips({ name = "Ferret hunter" }, "item:150") == nil, "ret inside a word")
+  ITEMS[153] = { "INVTYPE_HOLDABLE", 4, 0, 1, { Intellect = 10 } }
+  assert(w("Sham-D", 153, enh) == "no off-hand item for this spec", "off-hand for Enhancement")
+  assert(w("Sham-D", 153, resto) == nil, "off-hand for Restoration")
+  assert(w("Sham-D", 153, { name = "Druid: Feral" }) == "no off-hand item for this spec", "off-hand for Feral")
+  assert(w("Warr-B", 153) == "no off-hand item for this class", "off-hand for a warrior")
+  assert(w("Sham-D", 153) == nil, "off-hand for a shaman, no scale")
   -- the loot ranking leaves them out with the reason
   SCALES["Warr-B"] = { scales = { { name = "Warrior: Fury", values = { Strength = 1 } } } }
   EQUIP["Warr-B"] = { items = { [16] = "141" } }

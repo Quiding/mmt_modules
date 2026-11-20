@@ -74,11 +74,15 @@ end
 -- Gear a member wouldn't wear (setting specFit): their class can, but
 --   - not yet: mail for hunters / shamans and plate for warriors / paladins before 40;
 --   - not with the spec of the scale (by its name): no shield for Enhancement, Fury,
---     Arms or Retribution, no two-hander for Fury or Protection.
+--     Arms or Retribution, no two-hander for Fury or Protection;
+--   - no "Held in Off-hand" item (a caster's book or orb) for a physical spec
+--     (Enhancement, Fury, Arms, Protection, Retribution, Feral) or class (warrior, rogue, hunter).
 ---------------------------------------------------------------------------
 local MAIL, PLATE, SHIELD = 3, 4, 6
 local LATE_ARMOR = { HUNTER = MAIL, SHAMAN = MAIL, WARRIOR = PLATE, PALADIN = PLATE }
 local LATE_LEVEL = 40
+local HOLDABLE = "INVTYPE_HOLDABLE"
+local NO_HOLDABLE_CLASS = { WARRIOR = true, ROGUE = true, HUNTER = true }
 
 local function Info(link)
     local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
@@ -109,11 +113,12 @@ end
 
 -- what each spec leaves out, by words in the scale's name ("Warrior: Fury", "Shaman: Enhancement")
 local SPECS = {
-    { words = { "enhance", "enh" }, shield = true },
-    { words = { "fury" }, shield = true, twoHand = true },
-    { words = { "arms" }, shield = true },
-    { words = { "retribution", "ret" }, shield = true },
-    { words = { "protection", "prot", "tank" }, twoHand = true },
+    { words = { "enhance", "enh" }, shield = true, holdable = true },
+    { words = { "fury" }, shield = true, twoHand = true, holdable = true },
+    { words = { "arms" }, shield = true, holdable = true },
+    { words = { "retribution", "ret" }, shield = true, holdable = true },
+    { words = { "protection", "prot", "tank" }, twoHand = true, holdable = true },
+    { words = { "feral", "cat", "bear", "guardian" }, holdable = true },
 }
 
 local function SpecOf(scale)
@@ -135,6 +140,7 @@ function mod.SpecSkips(scale, link)
     local classID, subID, loc = Info(link)
     if spec.shield and classID == ARMOR and subID == SHIELD then return "no shield for this spec" end
     if spec.twoHand and loc == "INVTYPE_2HWEAPON" then return "no two-hander for this spec" end
+    if spec.holdable and loc == HOLDABLE then return "no off-hand item for this spec" end
     return nil
 end
 
@@ -144,5 +150,8 @@ function mod.WouldntWear(key, link, scale)
     if not (M and M.db and M.db.specFit) then return nil end
     local ok, why = mod.CanWearNow(key, link)
     if not ok then return why end
+    if NO_HOLDABLE_CLASS[mod.ClassOf(key) or ""] and select(3, Info(link)) == HOLDABLE then
+        return "no off-hand item for this class"
+    end
     return scale and mod.SpecSkips(scale, link) or nil
 end
