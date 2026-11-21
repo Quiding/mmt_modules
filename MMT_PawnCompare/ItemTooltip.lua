@@ -1,6 +1,7 @@
 -- MMT Pawn Compare: the team in the normal item tooltip.
 --
--- When you hover an item, GameTooltip gets a list of team members (with
+-- When you hover an item (GameTooltip), or click an item link (ItemRefTooltip, the
+-- window with the close button), the tooltip gets a list of team members (with
 -- stored Pawn scales) and what the item would gain them over what they have
 -- equipped. Setting M.db.teamTooltip:
 --   REPLACE  Pawn's own value lines are left out of GameTooltip and the team
@@ -101,14 +102,14 @@ end
 ---------------------------------------------------------------------------
 -- Hooks (installed after Pawn's, so our lines come after Pawn's)
 ---------------------------------------------------------------------------
-local done, doneLink = false, nil   -- lines added to the current GameTooltip content
+local doneLink = {}   -- [tooltip] = the link whose lines were added to its current content
 
 local function OnItemSet(tip)
     if not M.enabled or M.db.teamTooltip == "OFF" then return end
     local ok, _, link = pcall(tip.GetItem, tip)
     if not ok or type(link) ~= "string" or (MMT.IsSecret and MMT.IsSecret(link)) then return end
-    if done and link == doneLink then return end
-    done, doneLink = true, link
+    if doneLink[tip] == link then return end
+    doneLink[tip] = link
     local ok2, err = pcall(AddTeam, tip, link)
     if not ok2 then M:Debug("item tooltip error: %s", tostring(err)) end
 end
@@ -118,21 +119,28 @@ local METHODS = { "SetBagItem", "SetHyperlink", "SetInventoryItem", "SetLootItem
     "SetSendMailItem", "SetTradePlayerItem", "SetTradeTargetItem", "SetAuctionItem", "SetItemByID",
     "SetGuildBankItem" }
 
+-- the tooltips that get the team list: hovered items, and clicked item links
+local function Tips() return { GameTooltip, ItemRefTooltip } end
+mod.TeamTips = Tips
+mod.OnItemSet = OnItemSet   -- (tests)
+
 local installed = false
 local function Install()
     if installed or not GameTooltip then return end
     installed = true
-    for _, method in ipairs(METHODS) do
-        if GameTooltip[method] then hooksecurefunc(GameTooltip, method, OnItemSet) end
+    for _, tip in ipairs(Tips()) do
+        for _, method in ipairs(METHODS) do
+            if tip[method] then hooksecurefunc(tip, method, OnItemSet) end
+        end
+        pcall(tip.HookScript, tip, "OnTooltipCleared", function(t) doneLink[t] = nil end)
+        tip:HookScript("OnHide", function(t) doneLink[t] = nil end)
     end
-    pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipCleared", function() done = false end)
-    GameTooltip:HookScript("OnHide", function() done = false end)
 
-    -- REPLACE: leave Pawn's value lines out of GameTooltip (Pawn's other tooltips are untouched)
+    -- REPLACE: leave Pawn's value lines out of these two (Pawn's other tooltips are untouched)
     if type(PawnAddValuesToTooltip) == "function" then
         local original = PawnAddValuesToTooltip
         PawnAddValuesToTooltip = function(tooltip, ...)
-            if tooltip == GameTooltip and ReplaceOn(tooltip) then return end
+            if (tooltip == GameTooltip or (ItemRefTooltip and tooltip == ItemRefTooltip)) and ReplaceOn(tooltip) then return end
             return original(tooltip, ...)
         end
     end
