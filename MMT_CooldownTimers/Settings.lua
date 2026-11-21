@@ -346,6 +346,8 @@ M.Report = function(_, add)
     for _, l in pairs(M.db.lists or {}) do n = n + #l end
     add(("-- Cooldowns %s: shown=%s entries=%d onFrames=%s (%s) frames: %s"):format(mod.VERSION, tostring(M.db.shown), n,
         tostring(M.db.onFrames), tostring(M.db.framesSide), mod.FramesFound()))
+    local bc = mod.bossCasts
+    if bc then add("last " .. (bc.last or "boss: none this session") .. (bc.inBoss and "  (in a boss fight now)" or "")) end
     for key, cds in pairs(mod.cds) do
         local t = {}
         for ek, c in pairs(cds) do t[#t + 1] = ek .. (c.pending and "(buff)" or "") end

@@ -93,6 +93,17 @@ function mod.AnnounceRunning(target)
     return n
 end
 
+-- During a boss encounter the game refuses every addon message (result 11, on all channels),
+-- so the uses sent then were lost: once it ends, all running ones again (the team catches up)
+local AFTER_BOSS = 2   -- seconds after ENCOUNTER_END (sending works again by then, seen in game)
+M:On("ENCOUNTER_END", function()
+    C_Timer.After(AFTER_BOSS, function()
+        if not M.enabled then return end
+        local n = mod.AnnounceRunning()
+        M:Debug("boss over: %d running cooldown(s) sent again", n)
+    end)
+end)
+
 -- ask the team for their running cooldowns (after taking over new lists)
 function mod.RequestRunning()
     MMT.SendToTeam("MCDQ", true)

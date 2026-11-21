@@ -881,3 +881,17 @@ print("A:", A.eval(r"""function(m)
   assert(not all:find("UpdateIcons error"), all)
   return "check ok"
 end""")(amod))
+
+print("A:", A.eval(r"""function(m)
+  -- after a boss (no addon messages got through): every slot again, up or gone
+  TOTEMS_UP = { [4] = { name = "Windfury Totem", start = NOW, dur = 300 } }
+  SENT = {}
+  FIRE("ENCOUNTER_END")
+  local up, gone = 0, 0
+  for _, msg in ipairs(SENT) do
+    if msg:find("^MTT:4:[%d%.]+/300.0:Windfury Totem$") then up = up + 1 end
+    if msg:find("^MTT:[123]:0$") then gone = gone + 1 end
+  end
+  assert(up == 1 and gone == 3, "after boss: " .. table.concat(SENT, " | "))
+  return "after boss ok"
+end""")(amod))

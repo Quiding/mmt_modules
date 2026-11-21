@@ -829,3 +829,28 @@ print("A:", A.eval(r"""function(m)
   MMT.IsOnline = old
   return "hide when alone ok"
 end""")(amod))
+
+# a boss fight: group casts counted (readable / hidden), running cooldowns sent again at its end
+print("A:", A.eval(r"""function(m)
+  SECRET = SECRET or {}
+  local realIsSecret = MMT.IsSecret
+  MMT.IsSecret = function(v) return v == SECRET end
+  MMT.SplitUnit = function(u) if u == "party1" then return "Bob", "Stone", "Bob-Stone" end end
+  MMT.Resolve = function(k) return k end
+  HIDDEN = false
+  NOW = 9000
+  SPELLCD = { ["Ice Block"] = { start = 8990, dur = 300 } }
+  FIRE("ENCOUNTER_START", 1, "Gelihast")
+  FIRE("UNIT_SPELLCAST_SUCCEEDED", "party1", "cast", 11958)
+  FIRE("UNIT_SPELLCAST_SUCCEEDED", "party1", "cast", SECRET)
+  SENT = {}
+  FIRE("ENCOUNTER_END", 1, "Gelihast")
+  if RUNTIMERS then RUNTIMERS(3) end   -- sent 2 s after the boss
+  local bc = m.bossCasts
+  assert(bc.last and bc.last:find("seen 2, spell hidden 1, name hidden 0, readable 1 %(Ice Block%)"), tostring(bc.last))
+  local told
+  for _, msg in ipairs(SENT) do if msg:find("^MCDU:s11958:") then told = msg end end
+  assert(told, "running cooldown not sent again after the boss: " .. table.concat(SENT, " | "))
+  MMT.IsSecret = realIsSecret
+  return "boss casts / after boss ok"
+end""")(amod))

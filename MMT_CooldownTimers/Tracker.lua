@@ -97,9 +97,42 @@ local function OwnCast(spellID)
     if mod.ShareCheck then mod.ShareCheck() end
 end
 
+-- Group members' casts during boss encounters (no addon messages get through then): can this
+-- client read them? Counted per encounter; said in chat at its end while MMT debug is on, and
+-- in /mmt debug dump. readable > 0: their cooldowns can follow live from the casts.
+local bossCasts = { inBoss = false, events = 0, secretId = 0, secretName = 0, readable = 0, names = {}, last = nil }
+mod.bossCasts = bossCasts
+M:On("ENCOUNTER_START", function(_, name)
+    bossCasts.inBoss, bossCasts.boss = true, (not MMT.IsSecret(name)) and name or "?"
+    bossCasts.events, bossCasts.secretId, bossCasts.secretName, bossCasts.readable = 0, 0, 0, 0
+    wipe(bossCasts.names)
+end)
+M:On("ENCOUNTER_END", function()
+    if not bossCasts.inBoss then return end
+    bossCasts.inBoss = false
+    local names = {}
+    for n in pairs(bossCasts.names) do names[#names + 1] = n end
+    table.sort(names)
+    bossCasts.last = ("boss %s: group casts seen %d, spell hidden %d, name hidden %d, readable %d%s"):format(
+        tostring(bossCasts.boss), bossCasts.events, bossCasts.secretId, bossCasts.secretName, bossCasts.readable,
+        #names > 0 and (" (" .. table.concat(names, ", ") .. ")") or "")
+    M:Debug("%s", bossCasts.last)
+    if MMTDB and MMTDB.debug then MMT.Print("Cooldowns: %s", bossCasts.last) end
+end)
+local function CountBossCast(unit, spellID)
+    if not bossCasts.inBoss or unit == "player" or not GroupUnit(unit) then return end
+    bossCasts.events = bossCasts.events + 1
+    if not spellID or MMT.IsSecret(spellID) then bossCasts.secretId = bossCasts.secretId + 1 return end
+    local n = mod.SpellInfo(spellID)
+    if not n or MMT.IsSecret(n) then bossCasts.secretName = bossCasts.secretName + 1 return end
+    bossCasts.readable = bossCasts.readable + 1
+    bossCasts.names[n] = true
+end
+
 -- a group member cast something
 M:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
     if unit == "player" then return OwnCast(spellID) end
+    pcall(CountBossCast, unit, spellID)
     if not GroupUnit(unit) or not spellID or MMT.IsSecret(spellID) then return end
     local spellName = mod.SpellInfo(spellID)
     if not spellName or MMT.IsSecret(spellName) then return end

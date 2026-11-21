@@ -119,6 +119,20 @@ local function ReportHidden()
     mod.UpdateIcons()
 end
 M:On("PLAYER_REGEN_ENABLED", ReportHidden)
+
+-- During a boss encounter the game refuses every addon message, so the totems sent then
+-- were lost: once it ends, every slot again (up or gone)
+M:On("ENCOUNTER_END", function()
+    C_Timer.After(2, function()
+        if not M.enabled or select(2, UnitClass("player")) ~= "SHAMAN" then return end
+        for s = 1, 4 do
+            sent[s] = "boss"   -- not a start time: a totem up goes out, an empty slot as gone
+        end
+        hidden = false
+        for s = 1, 4 do ReportSlot(s) end
+        M:Debug("boss over: totem slots sent again")
+    end)
+end)
 C_Timer.NewTicker(5, function() if hidden and M.enabled then ReportHidden() end end)
 
 -- one totem spell of this shaman (a cast, or one totem of a Call): told to the team
