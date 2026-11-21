@@ -809,6 +809,20 @@ do
   mod.SetStyle("CLASSIC")
   assert(F.backdrop.edge.edgeSize == 12, "RestedXP: classic border missing")
   mod.SetStyle("NONE")
+  -- the live tracker in the meter look: the damage meter's colours (HUF's meter here)
+  MMT.modules = MMT.modules or {}
+  local keepStats = MMT.modules.Statistics
+  MMT.modules.Statistics = { db = { liveLook = "METER" } }
+  HUF = { db = { damageMeter = { bgColor = { r = 0.2, g = 0.2, b = 0.2 }, bgAlpha = 0.7, titleColor = { r = 0.3, g = 0.3, b = 0.3 } } } }
+  name._bd = F.backdrop.guideName
+  function name:SetBackdropColor(r, g, b, a) self._bg = { r, g, b, a } end
+  mod.SetStyle("ELVUI")
+  assert(near(A.activeTheme.background[1], 0.2) and near(A.activeTheme.background[4], 0.7), "RestedXP: not the meter's background")
+  assert(A.activeTheme.bottomFrameBG[4] < 0.1, "RestedXP: list rows still a dark layer")
+  assert(name._bg and near(name._bg[1], 0.3), "RestedXP: title bar not the meter's header colour")
+  assert(near(step._edge[1], 0.15), "RestedXP: edge not the meter's")
+  mod.SetStyle("NONE")
+  MMT.modules.Statistics, HUF = keepStats, nil
   RXP = nil
   lines[#lines + 1] = "restedxp ok"
 end

@@ -54,19 +54,54 @@ local function Accent(S)
     return 0.31, 0.70, 1.00
 end
 
+-- The live tracker's look, so the two read alike. In its "Meter look" (MMT Statistics, liveLook
+-- "METER") the tracker takes the damage meter's colours: read the same settings it reads (HUF's
+-- damage meter, else EllesmereUI's): { bg, hdr, border } as { r, g, b, a }. Otherwise nil:
+-- the tracker's own see-through background (black at 0.6) in the style's panel colour.
+local TRACKER_ALPHA = 0.6
+local function MeterColours()
+    local mods = MMT and rawget(MMT, "modules")
+    local st = type(mods) == "table" and mods.Statistics
+    if not (st and st.db and st.db.liveLook == "METER") then return nil end
+    local H = rawget(_G, "HUF")
+    local c = type(H) == "table" and type(H.db) == "table" and H.db.damageMeter
+    if type(c) == "table" and c.enabled ~= false then
+        local bg, tc = c.bgColor or { r = 0.04, g = 0.04, b = 0.05 }, c.titleColor or { r = 0.08, g = 0.08, b = 0.09 }
+        local ba = c.bgAlpha or 0.75
+        local ta = (c.titleAlpha or -1) >= 0 and c.titleAlpha or math.min(1, ba + 0.15)
+        return {
+            bg = { bg.r or 0, bg.g or 0, bg.b or 0, ba },
+            hdr = { tc.r or 0, tc.g or 0, tc.b or 0, ta },
+            border = c.windowBorder ~= false and { 0.15, 0.15, 0.17, 1 } or nil,
+        }
+    end
+    local d = rawget(_G, "_EDM_DB")
+    local dm = type(d) == "table" and type(d.profile) == "table" and d.profile.dm
+    if type(dm) == "table" then
+        local hc = dm.hdrBgColor
+        return {
+            bg = { dm.bgR or 0, dm.bgG or 0, dm.bgB or 0, dm.bgAlpha or 0.75 },
+            hdr = { hc and hc.r or 0x1B / 255, hc and hc.g or 0x1B / 255, hc and hc.b or 0x1B / 255, dm.hdrBgAlpha or 1 },
+        }
+    end
+end
+
 -- our theme from the style (RestedXP's theme fields, see its Themes.lua)
 local function Theme(S, own)
-    local p, c = S.panel, S.control
-    local a = S.panelAlpha and S.panelAlpha(1) or 1
+    local p = S.panel
+    local a = S.panelAlpha and S.panelAlpha(TRACKER_ALPHA) or TRACKER_ALPHA
     local r, g, b = Accent(S)
+    local meter = not S.art and MeterColours() or nil
     local t = {}
     for k, v in pairs(own or {}) do t[k] = v end
     t.name = own and own.name or "MMT Styles"
     t.texturePath = DARK_ICONS
     t.headerTexture = "rxp-banner"
     t.mapPins = { r, g, b, 1 }
-    t.bottomFrameHighlight = { r, g, b, 0.45 }
-    t.bottomFrameBG = { c[1], c[2], c[3], 1 }
+    t.bottomFrameHighlight = { r, g, b, 0.25 }
+    -- the guide list's rows sit on the window's background: a faint lift, not a second dark layer
+    t.bottomFrameBG = { 1, 1, 1, 0.03 }
+    t.meter = meter
     if S.art then
         local bg = mod.ClassicBg and mod.ClassicBg()
         if S.modern then
@@ -75,6 +110,8 @@ local function Theme(S, own)
         local tint = bg and bg.tint or { 1, 1, 1 }
         t.background = { tint[1], tint[2], tint[3], 1 }
         t.artBg = bg
+    elseif meter then
+        t.background = { meter.bg[1], meter.bg[2], meter.bg[3], meter.bg[4] }
     else
         t.background = { p[1], p[2], p[3], a }
     end
@@ -141,9 +178,9 @@ end
 ---------------------------------------------------------------------------
 -- Edge colours and banners on the frames (after RestedXP set their backdrops)
 ---------------------------------------------------------------------------
-local function EdgeColour(S)
+local function EdgeColour(S, meter)
     if S.art then return 1, 1, 1, 1 end
-    local c = S.border or { 0, 0, 0, 1 }
+    local c = (meter and meter.border) or S.border or { 0, 0, 0, 1 }
     return c[1], c[2], c[3], c[4] or 1
 end
 
@@ -165,7 +202,8 @@ local function Touch()
     if not a or V2(a) then return end
     local S = styledNow and Style()
     if not S then return end
-    local r, g, b, al = EdgeColour(S)
+    local meter = type(a.activeTheme) == "table" and a.activeTheme.meter or nil
+    local r, g, b, al = EdgeColour(S, meter)
     local ok, err = pcall(Walk, a.RXPFrame, function(f)
         if f.GetBackdrop and f.SetBackdropBorderColor then
             local bd = f:GetBackdrop()
@@ -174,6 +212,15 @@ local function Touch()
     end, 0)
     if not ok then rs.err = err end
     Banners(a, false)
+    -- the title bar and footer in the meter's header band colour, like the tracker's header
+    if meter and meter.hdr then
+        local h = meter.hdr
+        for _, part in ipairs({ a.RXPFrame.GuideName, a.RXPFrame.Footer }) do
+            if part and part.SetBackdropColor and part.GetBackdrop and part:GetBackdrop() then
+                part:SetBackdropColor(h[1], h[2], h[3], h[4])
+            end
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
