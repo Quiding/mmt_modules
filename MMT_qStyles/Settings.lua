@@ -235,6 +235,7 @@ M.Report = function(_, add)
     table.sort(hooks)
     add("hooks: " .. table.concat(hooks, " "))
     if mod.HudReport then add(mod.HudReport()) end
+    if mod.RestedXPReport then add(mod.RestedXPReport()) end
     local off = {}
     for _, t in ipairs(mod.TARGETS) do
         if not mod.TargetOn(t.id) then off[#off + 1] = t.id end

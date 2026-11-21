@@ -773,6 +773,45 @@ do
   C_Timer.After = keepAfter
   lines[#lines + 1] = "tiles ok"
 end
+-- RestedXP's guide window: our theme while styled, its own back on None
+do
+  local function Fr(kids)
+    local f = { _kids = kids or {}, _alpha = 1 }
+    function f:GetChildren() return unpack(self._kids) end
+    function f:SetBackdrop(d) self._bd = d end
+    function f:GetBackdrop() return self._bd end
+    function f:SetBackdropBorderColor(r, g, b, a) self._edge = { r, g, b, a } end
+    return f
+  end
+  local banner = { SetAlpha = function(self, a) self._a = a end }
+  local step = Fr()
+  local name = Fr(); name.bg = banner
+  local F = Fr({ name, step })
+  F.GuideName = name
+  F.backdrop = { edge = { bgFile = "W", edgeFile = "rxp-borders", edgeSize = 8, insets = { left = 4 } },
+                 guideName = { edgeFile = "rxp-borders", edgeSize = 8 }, bottom = { bgFile = "W" } }
+  local own = { name = "RXP Blue", background = { 0, 0, 0.1, 1 }, font = "own.ttf", textColor = { 1, 1, 1 } }
+  local A = { RXPFrame = F, settings = { profile = {} } }
+  function A:LoadActiveTheme() F.backdrop.edge.edgeFile = "rxp-borders"; self.activeTheme = own; self.font = own.font end
+  function F:UpdateVisuals() step:SetBackdrop(F.backdrop.edge); name:SetBackdrop(F.backdrop.guideName) end
+  function A.RenderFrame() A:LoadActiveTheme(); A.colors = A.activeTheme; F:UpdateVisuals() end
+  function A.SetStep() end
+  RXP = A
+  A:LoadActiveTheme()
+  mod.SetStyle("ELVUI")
+  assert(A.activeTheme ~= own and A.activeTheme.background[1] < 0.1, "RestedXP: not our theme")
+  assert(F.backdrop.edge.edgeSize == 1 and F.backdrop.edge.edgeFile:find("WHITE8X8"), "RestedXP: edges not flat")
+  assert(step._edge and step._edge[1] == 0 and step._edge[4] == 1, "RestedXP: step edge not the style's")
+  assert(banner._a == 0, "RestedXP: banner not hidden")
+  mod.SetStyle("NONE")
+  assert(A.activeTheme == own and F.backdrop.edge.edgeSize == 8 and F.backdrop.edge.insets.left == 4, "RestedXP: own look not back")
+  assert(banner._a == 1 and step._edge[1] == 1, "RestedXP: banner / edges not back")
+  mod.SetStyle("CLASSIC")
+  assert(F.backdrop.edge.edgeSize == 12, "RestedXP: classic border missing")
+  mod.SetStyle("NONE")
+  RXP = nil
+  lines[#lines + 1] = "restedxp ok"
+end
 return "ok: " .. table.concat(lines, " | ")
 '''
 

@@ -32,6 +32,7 @@ mod.TARGETS = {
     { id = "questtracker", module = "QuestTracker", title = "Quest Tracker", play = true, tip = "Background, edges and accent; its own opacity and fonts stay." },
     { id = "infowindow", title = "Info window", play = true, tip = "Background and edges; the bars keep their colours, its own opacity stays." },
     { id = "livetracker", module = "Statistics", title = "Statistics live tracker", play = true, tip = "Background, edges and accent (top line, title); its own size stays." },
+    { id = "restedxp", addon = "RXPGuides", title = "RestedXP guide window", tip = "RestedXP Guides' guide window (the classic one; its new beta window stays as it is). Its own theme setting stays saved: None or off shows it again." },
     { id = "other", title = "Other MMT windows", tip = "Every other window built from MMT's widgets, e.g. the Info window's column settings." },
 }
 
@@ -62,6 +63,10 @@ end
 -- shown in the Windows list: the core's own windows always, a module's while that module is
 -- installed and switched on (Manage modules)
 function mod.TargetAvailable(t)
+    if t.addon then
+        local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded)
+        return loaded and loaded(t.addon) and true or false
+    end
     if not t.module then return true end
     local mods = MMT and rawget(MMT, "modules")
     local m = type(mods) == "table" and mods[t.module]
