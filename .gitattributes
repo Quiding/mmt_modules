@@ -11,3 +11,4 @@
 /.gitattributes export-ignore
 /.pkgmeta export-ignore
 /README.md export-ignore
+tools/*.sh text eol=lf
