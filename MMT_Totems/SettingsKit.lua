@@ -16,7 +16,7 @@
 --   mod.MoveTab(frame, opts)               -> the move tab above a movable window's top-left corner
 -- Opt(key) returns getter, setter for M.db[key]; apply() redraws.
 
-local _, mod = ...
+local ADDON, mod = ...
 local MMT = MMT
 
 local current = {}   -- [mod or opts.key] = selected tab id (kept while the game runs)
@@ -395,6 +395,23 @@ function mod.MoveTab(frame, opts)
     end)
     tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
     tab:Hide()
+    -- HUF's unlock mode (HUF loaded): every window with a move tab gets a box
+    -- there too. HUF puts the window where it's dropped; the window's own
+    -- start / stop then store the place (a locked window: no box, as here).
+    mod.moveTabs = (mod.moveTabs or 0) + 1
+    local n = mod.moveTabs
+    local short = tostring(ADDON):gsub("^MMT_", "")
+    if MMT and MMT.OnLogin then
+        local function Register()
+            if not MMT.HUFMover then return end
+            -- right-click on the box: the module's settings page
+            MMT.HUFMover(short .. ":" .. n, (opts.label or short) .. (n > 1 and (" " .. n) or ""), frame,
+                function() opts.start() opts.stop() end,
+                function() return not opts.locked() end, (mod.M and mod.M.name) or short)
+        end
+        -- a tab made after login (e.g. a bar shown later): at once
+        if MMT.ready then Register() else MMT.OnLogin(Register) end
+    end
     -- shown or not, checked a few times a second while the window is shown
     local wait = 0
     frame:HookScript("OnUpdate", function(_, elapsed)
