@@ -21,7 +21,7 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "1.0.4"
+mod.VERSION = "1.0.6"
 mod.PLACES = { "b", "k", "m", "e" }
 -- what is synced: the places + "s" = how many of each item in the bags are soulbound
 -- (not a place: never counted in totals; older clients ignore the letter)
@@ -33,7 +33,7 @@ local M = MMT.NewModule({
     title = "Team Inventory",
     description = "The item tooltip shows how many your team has, across all your accounts and characters.",
     sync = true,
-    syncExclude = { "minimapAngle", "bagsPoint", "bagsScale", "lastWho", "bagFilter", "bagFilters", "bagLeftOut" },   -- belong to each screen
+    syncExclude = { "lastWho", "bagFilter", "bagFilters", "bagLeftOut" },   -- belong to each client (positions, scale and minimap button travel with Sync)
     defaults = {
         tooltip = true,        -- lines in the item tooltip
         equipped = true,       -- count equipped items too

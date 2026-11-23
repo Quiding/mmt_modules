@@ -15,14 +15,13 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "1.0.1"
+mod.VERSION = "1.0.2"
 
 local M = MMT.NewModule({
     name = "TeamGear",
     title = "Team Gear",
     description = "A button on the character panel shows any team member's equipped items, like inspecting them, and their talents. Needs Item Compare for the gear.",
     sync = true,
-    syncExclude = { "buttonPoint", "windowPoint", "overviewPoint", "windowScale", "overviewScale", "minimapAngle" },   -- positions belong to each screen
     defaults = {
         button = true,         -- button on the character panel
         minimap = true,        -- minimap button: left-click a member, right-click the whole team
