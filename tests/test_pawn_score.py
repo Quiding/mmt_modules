@@ -16,6 +16,7 @@ C_Item = { GetItemInfoInstant = function() return nil end }
 ''')
 mod = lua.eval("{}")
 mod.PawnReady = lua.eval("function() return true end")
+mod.M = lua.eval("{ db = {} }")
 lua.eval('function(src, m) assert(loadstring(src, "Score.lua"))("MMT_PawnCompare", m) end')(
     open("MMT_PawnCompare/Score.lua", encoding="utf-8").read(), mod)
 print(lua.eval('''function(mod)
@@ -23,5 +24,9 @@ print(lua.eval('''function(mod)
   local gain = mod.Gain("me", "INVTYPE_WEAPONMAINHAND", (mod.ItemStats("item:16886")), scale)
   assert(gain > 20, "enchant on the worn weapon counted: gain " .. tostring(gain))
   assert(mod.ItemStats("item:5").Strength == 2, "empty base stats: the item's stats not used")
+  mod.M.db.countEnchants = true
+  local withEnchant = mod.Gain("me", "INVTYPE_WEAPONMAINHAND", (mod.ItemStats("item:16886")), scale)
+  assert(withEnchant < gain - 20, "Count enchants on: the worn enchant not counted: " .. tostring(withEnchant))
+  mod.M.db.countEnchants = false
   return "ok: unenchanted gain " .. string.format("%.1f", gain)
 end''')(mod))

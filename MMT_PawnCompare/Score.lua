@@ -13,6 +13,8 @@
 -- Enchants are left out (Pawn's UnenchantedStats), like Pawn's own upgrade check:
 -- Pawn counts e.g. Fiery Weapon as +4 DPS, so a worn enchanted weapon beat every
 -- better unenchanted drop (the enchant doesn't come along to the new item).
+-- "Count enchants" (countEnchants) uses the enchanted stats instead, like AutoGear's
+-- Pawn score: what you'd lose right now by swapping.
 
 local _, mod = ...
 local MMT = MMT
@@ -51,7 +53,7 @@ function mod.ItemStats(link)
     if not link then return nil end
     if mod.PawnReady() and PawnGetItemData then
         local ok, item = pcall(PawnGetItemData, link)
-        local base = ok and item and item.UnenchantedStats
+        local base = ok and item and not (mod.M.db and mod.M.db.countEnchants) and item.UnenchantedStats
         if base and next(base) ~= nil then return base, true end
         if ok and item and item.Stats then return item.Stats, true end
         if ok and item then return {}, true end  -- Pawn knows the item, it just has no stats

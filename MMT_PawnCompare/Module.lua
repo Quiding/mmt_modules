@@ -30,6 +30,7 @@ local M = MMT.NewModule({
         showInCompare = true,
         allScales = true,     -- every visible scale of the member, or only the first
         showPercent = true,
+        countEnchants = false, -- enchants on the items count (Pawn's enchanted value); off: base items, like Pawn's upgrade check
         specFit = true,       -- no values for gear the member wouldn't wear: mail / plate before 40, a shield for Enhancement / Fury, a two-hander for Fury (Proficiency.lua)
         hideUnusable = true,  -- no values for members whose class can never use the item
         hideOffline = false,  -- leave out team members who are offline (item tooltip and Item Compare's)

@@ -115,7 +115,7 @@ M.Page = function(_, page)
     local tips = panels.tips
 
     -- Tooltips (left) ------------------------------------------------------------------------------------
-    local lt, L = Tile(tips, 0, 0, TILE_W, 330, "Tooltips", "Interface\\Icons\\INV_Misc_Note_01")
+    local lt, L = Tile(tips, 0, 0, TILE_W, 356, "Tooltips", "Interface\\Icons\\INV_Misc_Note_01")
     local state = UI.Label(lt, "")
     state:SetWidth(IN)
     state:SetJustifyH("LEFT")
@@ -127,6 +127,8 @@ M.Page = function(_, page)
     L:Check("Show every scale of the member", ga, sa, "Off: only their first visible Pawn scale.")
     local gp, sp = Opt("showPercent")
     L:Check("Show the change in percent", gp, sp)
+    local ge, se = Opt("countEnchants")
+    L:Check("Count enchants", ge, se, "On: enchants on the worn items count, like AutoGear's Pawn score (what swapping costs right now). Off: items without their enchants, like Pawn's own upgrade check (the enchant doesn't move to the new item).")
     local gu, su = Opt("hideUnusable")
     L:Check("Skip classes that can't use the item", gu, su, "No values for members whose class can never use it, e.g. a bow for a shaman or plate for a mage. Mail and plate count from the start for the classes that learn them at 40.")
     local gf, sf = Opt("specFit")
@@ -145,7 +147,7 @@ M.Page = function(_, page)
     L:Check("Ask before changing scales for the team", gd, sd, "When a team member deletes or hides Pawn scales here and on the team, ask before doing the same on this character. Off: it is done right away. Also done right away while \"Auto-accept synced settings\" is on (MMT > Profiles).")
 
     -- Team scales (right) -----------------------------------------------------------------------------------
-    local rt, R = Tile(tips, X2, 0, TILE_W, 330, "Team Scales", "Interface\\Icons\\INV_Misc_Book_09")
+    local rt, R = Tile(tips, X2, 0, TILE_W, 356, "Team Scales", "Interface\\Icons\\INV_Misc_Book_09")
     R:Note("The scales visible in Pawn on each character, stored here so offline members and clients without Pawn can be compared too.")
     local lines, lineKeys = {}, {}
     for i = 1, 10 do
