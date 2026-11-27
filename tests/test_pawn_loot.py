@@ -251,6 +251,8 @@ print(lua.eval(r'''function(m)
   assert(w("Warr-B", 151, { name = "Warrior: Arms" }) == nil, "2H for Arms")
   assert(w("Warr-B", 150, fury) == "no shield for this spec", "shield for Fury")
   assert(w("Warr-B", 150, { name = "Warrior: Protection" }) == nil, "shield for Protection")
+  assert(m.SpecSkips({ name = "Druid: Feral (Tank)" }, "item:151") == nil, "2H for a feral tank druid")
+  assert(m.SpecSkips({ name = "Warrior: Tank" }, "item:151") == "no two-hander for this spec", "2H for a warrior tank")
   assert(m.SpecSkips({ name = "Ferret hunter" }, "item:150") == nil, "ret inside a word")
   ITEMS[153] = { "INVTYPE_HOLDABLE", 4, 0, 1, { Intellect = 10 } }
   assert(w("Sham-D", 153, enh) == "no off-hand item for this spec", "off-hand for Enhancement")

@@ -111,14 +111,16 @@ function mod.CanWearNow(key, link)
     return true
 end
 
--- what each spec leaves out, by words in the scale's name ("Warrior: Fury", "Shaman: Enhancement")
+-- what each spec leaves out, by words in the scale's name ("Warrior: Fury", "Shaman: Enhancement").
+-- The first match wins: feral comes before protection, so "Druid: Feral (Tank)" is a feral druid
+-- (two-handers are its weapon) and not a protection tank with a shield.
 local SPECS = {
+    { words = { "feral", "cat", "bear", "guardian" }, holdable = true },
     { words = { "enhance", "enh" }, shield = true, holdable = true },
     { words = { "fury" }, shield = true, twoHand = true, holdable = true },
     { words = { "arms" }, shield = true, holdable = true },
     { words = { "retribution", "ret" }, shield = true, holdable = true },
     { words = { "protection", "prot", "tank" }, twoHand = true, holdable = true },
-    { words = { "feral", "cat", "bear", "guardian" }, holdable = true },
 }
 
 local function SpecOf(scale)
