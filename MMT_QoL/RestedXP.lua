@@ -511,6 +511,85 @@ local function Hook()
     return true
 end
 
+---------------------------------------------------------------------------
+-- RestedXP's layout to the team: its windows' places and sizes and every scale (its settings
+-- profile: framePositions, frameSizes, *Scale), optionally all its other options too. Sent with
+-- Bulk (tags QRXL / QRXLH / QRXLR); the receiver is asked, then RestedXP's own
+-- settings:LoadFramePositions() puts the windows there at once (it saves them again at logout).
+---------------------------------------------------------------------------
+local LAYOUT = { framePositions = true, frameSizes = true }
+local function IsLayout(k, v) return LAYOUT[k] or (type(k) == "string" and k:find("Scale$") and type(v) == "number") end
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local o = {}
+    for k, x in pairs(v) do o[k] = Copy(x) end
+    return o
+end
+-- Bulk's strings may not hold ; or =
+local function Enc(s) return (s:gsub("[%%;=]", function(c) return ("%%%02X"):format(c:byte()) end)) end
+local function Dec(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+
+local rxBulk
+function mod.SendRxpLayout(all)
+    local a = RXP()
+    local p = a and a.settings and a.settings.profile
+    if not p then return false, "RestedXP isn't loaded." end
+    if a.settings.SaveFramePositions then pcall(a.settings.SaveFramePositions, a.settings) end   -- where they stand now
+    local data = { v = 1, layout = {}, all = all and {} or nil }
+    for k, v in pairs(p) do
+        if IsLayout(k, v) then data.layout[k] = Copy(v)
+        elseif all and type(v) ~= "function" then data.all[k] = Copy(v) end
+    end
+    local s = MMT.Pack and MMT.Pack(MMT.Serialize(data)) or MMT.Serialize(data)
+    return rxBulk:Send({ { name = all and "RXPALL" or "RXPLAYOUT", str = Enc(s),
+        label = all and "RestedXP layout and options" or "RestedXP layout" } }, nil)
+end
+
+local function ApplyRxp(data)
+    local a = RXP()
+    local p = a and a.settings and a.settings.profile
+    if not p then return false, "RestedXP isn't loaded" end
+    for k, v in pairs(data.all or {}) do p[k] = Copy(v) end
+    for k, v in pairs(data.layout or {}) do p[k] = Copy(v) end
+    if a.settings.LoadFramePositions then pcall(a.settings.LoadFramePositions, a.settings) end
+    if data.all and a.ReloadTheme then pcall(a.ReloadTheme, a) end
+    return true
+end
+
+rxBulk = mod.Bulk({
+    tag = "QRXL", noun = "RestedXP layout(s)", plural = "RestedXP layouts", where = "RestedXP",
+    fromKey = "rxLayoutFrom", settings = "Quality of life > RestedXP",
+    process = function(t, entries)
+        local items, lines = {}, {}
+        for _, x in ipairs(entries) do
+            local raw = Dec(x.str)
+            local text = MMT.Unpack and MMT.Unpack(raw) or raw
+            local data = text and MMT.Deserialize(text)
+            if type(data) == "table" and type(data.layout) == "table" then
+                items[#items + 1] = { data = data, label = data.all and "RestedXP layout and options" or "RestedXP layout" }
+                lines[#lines + 1] = data.all and "RestedXP: window places, sizes and scales, and all its other options"
+                    or "RestedXP: window places, sizes and scales"
+            end
+        end
+        if #items == 0 then rxBulk:Reply(t, "N:not a RestedXP layout") return end
+        mod.Ask(t.from, F, lines, function() rxBulk:Queue(t, items) end, function() rxBulk:Reply(t, "N:ignored") end)
+    end,
+    ready = function() return RXP() ~= nil end,
+    open = function(item, done)
+        if InCombatLockdown() then return false, "in combat" end
+        local ok, why = ApplyRxp(item.data)
+        if not ok then return false, why end
+        MMT.Print("Quality of life: RestedXP layout from %s applied%s.", MMT.FullDisplay(item.batch.from),
+            item.data.all and " (some options take effect after a /reload)" or "")
+        done(true)
+        return true
+    end,
+})
+M:On("PLAYER_REGEN_ENABLED", function() rxBulk:InCombatEnded() end)
+
+local rxTags = { QRX = OnStep, QRQ = OnAsk }
+for k, v in pairs(rxBulk.tags) do rxTags[k] = v end
+
 F = mod.Feature({
     key = "rxp", icon = "Spell_Nature_Sleep", iconPath = [[Interface\AddOns\RXPGuides\Textures\rxp_logo-64]], slash = "rxp", addon = "RXPGuides", title = "RestedXP with the party", tabText = "RestedXP",
     checkText = "RestedXP Guides with the party",
@@ -521,7 +600,7 @@ F = mod.Feature({
         "Team counts: objective lines count the whole group - by default the team's total in place of yours (\"Linen Cloth: 23/30\"); kills are shared by the group, so they show who needs the most (\"Kobold Vermin slain: 5/10 (Bob)\"). Or the lowest, or each member's; the line's tooltip shows each one's. They come from MMT's Quest Tracker, which has to be on (it shares the quest logs).",
         "Item lines (\"Snickerfang Jowl: 0/3\", the Blasted Lands list) count what is in the bags: the others' counts come from MMT's Team Inventory, which has to be on.",
     },
-    tags = { QRX = OnStep, QRQ = OnAsk },
+    tags = rxTags,
     OnEnable = function()
         Hook()
         if not ticker and C_Timer and C_Timer.NewTicker then
@@ -551,6 +630,12 @@ F = mod.Feature({
         ui.Cycle("Stop waiting after", { { value = 0, text = "Never" }, { value = 2, text = "2 minutes" },
             { value = 5, text = "5 minutes" }, { value = 10, text = "10 minutes" } }, "rxTimeout")
         ui.Button("Go on now", function() F.commands.go() end, "Lets the step and objectives you're waiting on go now (/mmtqol rxp go).")
+        ui.Button("Send my RestedXP layout to the team", function()
+            local ok, text = mod.SendRxpLayout(M.db.rxLayoutAll)
+            MMT.Print("Quality of life: %s", tostring(text))
+        end, "The places, sizes and scales of RestedXP's windows (guide window, arrow, active items, targets, level splits, ...) to the online team; each member is asked, then their RestedXP windows move there at once.")
+        ui.Check("Also all other RestedXP options", "rxLayoutAll", "Sends every option of your RestedXP settings with the layout (theme, what it shows, automation, ...). Some take effect after a /reload on the other side.")
+        ui.Cycle("Who may send me a RestedXP layout", { { value = "TEAM", text = "Anyone in the team" }, { value = "LEADER", text = "Only the FTL leader" } }, "rxLayoutFrom")
     end,
     Report = function(add)
         local guide, index, stepId = Current()

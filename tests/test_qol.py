@@ -1582,3 +1582,50 @@ run(B, bmod, r"""function(m)
   assert(d, "no done reply")
   return "Bob: asked once, the settings applied as sent, Anna told"
 end""")
+
+# --- RestedXP layout to the team ------------------------------------------
+RXL = r"""
+RXP.settings = { profile = { framePositions = { RXPFrame = { { "TOPLEFT", "UIParent", "TOPLEFT", 10, -20 } } },
+  frameSizes = { RXPFrame = { 300, 200 } }, windowScale = 1, arrowScale = 1, hideGuideWindow = false, theme = "RXP Blue" } }
+RXP.settings.saved, RXP.settings.loaded = 0, 0
+function RXP.settings:SaveFramePositions() self.saved = self.saved + 1 end
+function RXP.settings:LoadFramePositions() self.loaded = self.loaded + 1 end
+"""
+A.execute(RXL); B.execute(RXL)
+run(A, amod, r"""function(m)
+  local p = RXP.settings.profile
+  p.framePositions.RXPFrame[1][4], p.windowScale, p.arrowScale, p.theme = 400, 0.8, 1.5, "DarkMode"
+  OUT = {}
+  local ok, text = m.SendRxpLayout(false)
+  assert(ok and RXP.settings.saved == 1, "not sent / places not saved first: " .. tostring(text))
+  local head = SENT[#SENT]
+  assert(head and head:find("^QRXLH:%d+:1:%d+:RestedXP layout$"), "head: " .. tostring(head))
+  for _, o in ipairs(OUT) do assert(not o.msg:find("=.*;"), "a ; in the payload") end
+  return "Anna: RestedXP layout sent"
+end""")
+deliver(take(A), B, "Anna-Smith"); deliver_to(out(A), B, "Anna-Smith")
+run(B, bmod, r"""function(m)
+  assert(DIALOG and DIALOG.text:find("window places, sizes and scales", 1, true), "no dialog: " .. tostring(DIALOG and DIALOG.text))
+  local p = RXP.settings.profile
+  assert(p.windowScale == 1, "applied before asking")
+  DIALOG.ok(); DIALOG = nil
+  FLUSH()
+  assert(p.windowScale == 0.8 and p.arrowScale == 1.5 and p.framePositions.RXPFrame[1][4] == 400, "layout not applied")
+  assert(p.theme == "RXP Blue", "an option came along without 'all'")
+  assert(RXP.settings.loaded == 1, "windows not moved")
+  return "Bob: asked, RestedXP layout applied and the windows moved"
+end""")
+run(A, amod, r"""function(m)
+  OUT = {}
+  SENT = {}
+  local ok = m.SendRxpLayout(true)
+  assert(ok and SENT[1] and SENT[1]:find("RestedXP layout and options$"), "all: " .. tostring(SENT[1]))
+  return "Anna: layout and options sent"
+end""")
+deliver(take(A), B, "Anna-Smith"); deliver_to(out(A), B, "Anna-Smith")
+run(B, bmod, r"""function(m)
+  DIALOG.ok(); DIALOG = nil
+  FLUSH()
+  assert(RXP.settings.profile.theme == "DarkMode", "options not applied")
+  return "Bob: options applied too"
+end""")

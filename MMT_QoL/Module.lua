@@ -19,7 +19,7 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "1.9.3"
+mod.VERSION = "1.9.5"
 
 local M = MMT.NewModule({
     name = "QoL",
@@ -124,6 +124,8 @@ local M = MMT.NewModule({
         rxCount = "TOTAL",         -- objective lines (Quest Tracker data): TOTAL team sum in place of mine | LOWEST | EACH | OFF
         rxChat = true,             -- chat line: who we wait for, and when everyone is done
         rxTimeout = 0,             -- go on anyway after (minutes, 0 = never)
+        rxLayoutAll = false,       -- "Send my RestedXP layout": all other RestedXP options too
+        rxLayoutFrom = "TEAM",     -- who may send me a RestedXP layout: TEAM | LEADER
         -- profile with other names (NameSwap.lua)
         nx = false,                 -- the window (/mmtqol names)
         nxSwitch = true,           -- "Make a profile" switches this character to it
