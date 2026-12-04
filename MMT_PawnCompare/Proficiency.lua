@@ -1,5 +1,6 @@
 -- MMT Pawn Compare: which classes can use an item at all (weapon and armor
--- skills a class can learn, as in Classic). Members who never can (a bow
+-- skills a class can learn on this client, as Pawn has them for Forever:
+-- druids use polearms, rogues one-handed axes). Members who never can (a bow
 -- for a shaman, plate for a mage) get no Pawn value. Mail and plate count as
 -- usable for the classes that learn them at 40, also before that.
 
@@ -14,12 +15,12 @@ local WEAPONS = {
     WARRIOR = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18 },
     PALADIN = { 0, 1, 4, 5, 6, 7, 8 },
     HUNTER  = { 0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18 },
-    ROGUE   = { 2, 3, 4, 7, 13, 15, 16, 18 },
+    ROGUE   = { 0, 2, 3, 4, 7, 13, 15, 16, 18 },
     PRIEST  = { 4, 10, 15, 19 },
     SHAMAN  = { 0, 1, 4, 5, 10, 13, 15 },
     MAGE    = { 7, 10, 15, 19 },
     WARLOCK = { 7, 10, 15, 19 },
-    DRUID   = { 4, 5, 10, 13, 15 },
+    DRUID   = { 4, 5, 6, 10, 13, 15 },
 }
 -- armor subclasses: 1 cloth, 2 leather, 3 mail, 4 plate, 6 shield, 7 libram, 8 idol, 9 totem
 -- (0 = rings, necks, trinkets, off-hand items: everyone)

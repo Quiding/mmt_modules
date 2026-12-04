@@ -252,6 +252,15 @@ print(lua.eval(r'''function(m)
   assert(w("Warr-B", 150, fury) == "no shield for this spec", "shield for Fury")
   assert(w("Warr-B", 150, { name = "Warrior: Protection" }) == nil, "shield for Protection")
   assert(m.SpecSkips({ name = "Druid: Feral (Tank)" }, "item:151") == nil, "2H for a feral tank druid")
+  -- Forever: druids use polearms, rogues one-handed axes (as Pawn has it)
+  ITEMS[154] = { "INVTYPE_2HWEAPON", 2, 6, 1, { Agility = 20 } }
+  ITEMS[155] = { "INVTYPE_WEAPON", 2, 0, 1, { Agility = 10 } }
+  MMT.status["Druid-E"] = { class = "DRUID", level = 60 }
+  MMT.status["Rogue-F"] = { class = "ROGUE", level = 60 }
+  assert(m.CanUse("Druid-E", "item:154") == true, "polearm for a druid")
+  assert(m.CanUse("Rogue-F", "item:155") == true, "1H axe for a rogue")
+  assert(m.CanUse("Rogue-F", "item:154") == false, "no polearm for a rogue")
+  assert(m.CanUse("Druid-E", "item:151") == false, "no 2H axe for a druid")
   assert(m.SpecSkips({ name = "Warrior: Tank" }, "item:151") == "no two-hander for this spec", "2H for a warrior tank")
   assert(m.SpecSkips({ name = "Ferret hunter" }, "item:150") == nil, "ret inside a word")
   ITEMS[153] = { "INVTYPE_HOLDABLE", 4, 0, 1, { Intellect = 10 } }
