@@ -9,6 +9,8 @@
 --   QBLK:<boss>:<1|0>[:RQ]  1 = loot left for me on it, 0 = nothing (looted, or none for me);
 --                           R = a Tarnished Undermine Real among it, Q = a quest item
 --                           (both seen in my own loot window - also with personal loot)
+--   QBLG:<boss>:<guid>,...  the boss's corpse(s), sent at the end by each character that
+--                           knew them - so one that never targeted the boss checks it too
 -- The character that shows the reminders (the FTL leader, else the group leader; or
 -- every character, see the options) collects the answers per boss. A little after
 -- the kill, and again every so often, it says who still has loot on it - chat line,
@@ -24,7 +26,7 @@ local M = mod.M
 local F
 local CHECK_EVERY = 3        -- s: my corpse check while a boss has loot for me
 local KEEP = 300             -- s: a boss is watched this long after the kill
-local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0 }
+local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0 }
 mod.bls = bls
 
 local function Safe(fn, ...)
@@ -156,11 +158,43 @@ local function OnEncounterEnd(_, name)
     local guids = encounter.guids
     encounter = nil
     if not name or not next(guids) then M:Debug("boss loot: %s ended, no boss corpse known", tostring(name)) return end
-    mine[name] = { guids = guids, at = GetTime() }
-    bls.kills = bls.kills + 1
+    local list = {}
+    for g in pairs(guids) do list[#list + 1] = g end
+    table.sort(list)
+    MMT.SendToTeam(("QBLG:%s:%s"):format(mod.Esc(name), table.concat(list, ",")), true)
+    local rec = mine[name]
+    if rec then
+        for g, n in pairs(guids) do rec.guids[g] = n end   -- (a team member's came first)
+    else
+        mine[name] = { guids = guids, at = GetTime() }
+        bls.kills = bls.kills + 1
+    end
     M:Debug("boss loot: %s ended, watching its corpse", name)
     -- (sending works again a moment after the fight)
     C_Timer.After(2, CheckMine)
+end
+
+-- a team member's boss corpses: watch them too (also when I never saw the boss)
+local function OnGuids(key, _, body)
+    if not mod.Active(F) or MMT.IsSelf(key) then return end
+    local boss, list = body:match("^(.*):([^:]*)$")
+    if not boss or list == "" then return end
+    boss = mod.Unesc(boss)
+    local rec = mine[boss]
+    if not rec then
+        rec = { guids = {}, at = GetTime() }
+        mine[boss] = rec
+        bls.kills = bls.kills + 1
+    end
+    local added = 0
+    for g in list:gmatch("[^,]+") do
+        if (g:find("^Creature%-") or g:find("^Vehicle%-")) and not rec.guids[g] then rec.guids[g] = boss; added = added + 1 end
+    end
+    bls.guidsGot = bls.guidsGot + added
+    if added > 0 then
+        M:Debug("boss loot: %s's corpse from %s", boss, tostring(key))
+        C_Timer.After(1, CheckMine)
+    end
 end
 
 M:On("ENCOUNTER_START", function(_, name)
@@ -281,12 +315,12 @@ F = mod.Feature({
     checkText = "Remind me until the whole team has looted a boss",
     tip = "After a dungeon or raid boss dies, the FTL leader (or everyone, see below) is told who of the team still has loot on its corpse - again every so often until all of them have looted it.",
     notes = {
-        "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
+        "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse - and the team tells it, so one that never targeted the boss counts too), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
         "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
         "A Tarnished Undermine Real or a quest item is named on its own: once a character has opened the boss's loot and left it in there, the reminder says so (\"... still has a Tarnished Undermine Real on it!\", \"... still has a quest item on it!\"). This also works with personal loot - each character tells about its own loot window. Only the encounter's boss counts, never other dead quest mobs.",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
     },
-    tags = { QBLK = OnReport },
+    tags = { QBLK = OnReport, QBLG = OnGuids },
     OnEnable = function()
         if not F.ticker and C_Timer and C_Timer.NewTicker then
             F.ticker = C_Timer.NewTicker(CHECK_EVERY, function() if next(mine) then CheckMine() end end)
@@ -310,8 +344,8 @@ F = mod.Feature({
     Report = function(add)
         local n = 0
         for _ in pairs(mine) do n = n + 1 end
-        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
-            bls.shown, bls.reals, bls.quests, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
+        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
+            bls.shown, bls.reals, bls.quests, bls.guidsGot, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
         for boss, k in pairs(kills) do
             local list = mod.BossLootLeft(boss)
             for i, key in ipairs(list) do
@@ -323,5 +357,5 @@ F = mod.Feature({
 })
 
 -- for the tests
-mod.BossLoot = { mine = mine, kills = kills, OnReport = function(...) return OnReport(...) end, OnEncounterEnd = OnEncounterEnd,
+mod.BossLoot = { mine = mine, kills = kills, OnReport = function(...) return OnReport(...) end, OnEncounterEnd = OnEncounterEnd, OnGuids = OnGuids,
     Encounter = function() return encounter end }

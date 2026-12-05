@@ -1733,7 +1733,8 @@ run(A, amod, r"""function(m)
   EVENTS.ENCOUNTER_END(1, "Shade of Eranikus", 1, 5, 0)
   RunTimers()
   assert(B.mine["Shade of Eranikus"], "corpse not watched")
-  assert(SENT[1] == "QBLK:Shade of Eranikus:1", "sent: " .. tostring(SENT[1]))
+  assert(SENT[1] == "QBLG:Shade of Eranikus:Creature-0-1-2-3-5709-0001", "corpse shared: " .. tostring(SENT[1]))
+  assert(SENT[2] == "QBLK:Shade of Eranikus:1", "sent: " .. tostring(SENT[2]))
   -- the leader (here: this client) has me with loot left, and a team member
   B.OnReport("Bob-Realm", nil, "Shade of Eranikus:1")
   local left = m.BossLootLeft("Shade of Eranikus")
@@ -1822,4 +1823,44 @@ run(A, amod, r"""function(m)
   m.M.db.bossLoot = false
   m.M.db.blShow = "LEADER"
   return "boss loot: Undermine Real and quest item named"
+end""")
+
+# boss loot: the corpse is shared (QBLG), so a character that never saw the boss checks it too
+run(A, amod, r"""function(m)
+  local B = m.BossLoot
+  local save = { IsInInstance = IsInInstance, UnitGUID = UnitGUID, CanLootUnit = CanLootUnit }
+  m.M.db.bossLoot = true
+  MMT.PlayerFull = MMT.PlayerFull or function() return ME end
+  local after, timers = C_Timer.After, {}
+  C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
+  local function RunTimers() local n = 0 while #timers > 0 and n < 50 do n = n + 1 table.remove(timers, 1)() end end
+  local G = "Creature-0-1-2-3-7777-0001"
+  IsInInstance = function() return true, "party" end
+  UnitGUID = function() return nil end           -- I never target the boss
+  CanLootUnit = function(g) return g == G end
+  EVENTS.ENCOUNTER_START(3, "Ragefire Trogg")
+  SENT = {}
+  EVENTS.ENCOUNTER_END(3, "Ragefire Trogg", 1, 5, 1)
+  RunTimers()
+  assert(#SENT == 0, "nothing known, nothing sent: " .. tostring(SENT[1]))
+  assert(not B.mine["Ragefire Trogg"], "not watched yet")
+  B.OnGuids("Main-Realm", nil, "Ragefire Trogg:" .. G)
+  RunTimers()
+  assert(B.mine["Ragefire Trogg"] and B.mine["Ragefire Trogg"].guids[G], "shared corpse not watched")
+  assert(SENT[#SENT] == "QBLK:Ragefire Trogg:1", "sent: " .. tostring(SENT[#SENT]))
+  -- and the one who knew it sends it at the end
+  UnitGUID = function(u) if u == "target" then return G end end
+  local realName = UnitName
+  UnitName = function(u) if u == "target" then return "Gallywix" end return realName(u) end
+  EVENTS.ENCOUNTER_START(4, "Gallywix")
+  EVENTS.PLAYER_TARGET_CHANGED()
+  SENT = {}
+  EVENTS.ENCOUNTER_END(4, "Gallywix", 1, 5, 1)
+  assert(SENT[1] == "QBLG:Gallywix:" .. G, "guids not sent: " .. tostring(SENT[1]))
+  RunTimers()
+  UnitName = realName
+  for k, v in pairs(save) do _G[k] = v end
+  C_Timer.After = after
+  m.M.db.bossLoot = false
+  return "boss loot: corpse shared with the team"
 end""")
