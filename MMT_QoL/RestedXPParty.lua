@@ -149,33 +149,70 @@ mod.RxpPartyShow, mod.RxpPartyHide = ShowPopup, HidePopup
 local COLUMN_W = 110
 local GREEN, YELLOW, GREY = "|cff60e060", "|cffffd040", "|cff9a9a9a"
 
-local function Tab(i)
-    if tabs[i] then return tabs[i] end
-    local t = CreateFrame("Button", nil, strip, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    t:SetHeight(18)
-    if t.SetBackdrop then
+-- RestedXP's look: its v2 theme (font, colours, edge) with its own backdrop helper, as on
+-- its party tabs; without it (old look) a plain dark one
+local function Theme()
+    local a = RXP()
+    if not (a and type(a.v2.GetTheme) == "function") then return nil end
+    local ok, th = pcall(a.v2.GetTheme, a.v2)
+    if ok and type(th) == "table" then return th, a end
+end
+
+local function Color(c, fallback)
+    if type(c) == "table" and c[1] then return c[1], c[2], c[3], c[4] or 1 end
+    return unpack(fallback)
+end
+
+local function Style(t, hot)
+    local th, a = Theme()
+    local helper = th and a.ui and a.ui.v2 and a.ui.v2.ApplyFrameBackdrop
+    local themed = false
+    if type(helper) == "function" and th.edge and th.backgroundColors and th.borderColors then
+        themed = pcall(helper, a.ui.v2, t, th.edge, th.backgroundColors.common, th.borderColors.commonEdge)
+    end
+    if not themed and t.SetBackdrop then
         t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
         t:SetBackdropColor(0.06, 0.07, 0.12, 0.9)
         t:SetBackdropBorderColor(0.25, 0.28, 0.4, 1)
     end
-    t.text = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local font = th and th.font
+    local size = 11
+    if a and type(a.v2.GetGuideFontSize) == "function" then
+        local ok, v = pcall(a.v2.GetGuideFontSize, a.v2)
+        if ok and tonumber(v) then size = tonumber(v) - 1 end
+    end
+    if font then pcall(t.text.SetFont, t.text, font, size, "") end
+    local tc = th and th.textColor or {}
+    local active = hot or (pinned and showing == t.member)
+    t.text:SetTextColor(Color(active and tc.title or tc.inactivePartyTab, active and { 1, 1, 1, 1 } or { 0.8, 0.8, 0.8, 1 }))
+    t.pin:SetColorTexture(Color(tc.title, { 1, 0.82, 0.25, 1 }))
+end
+
+local function Tab(i)
+    if tabs[i] then return tabs[i] end
+    local t = CreateFrame("Button", nil, strip, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    t:SetHeight(20)
+    -- (above the backdrop frames RestedXP's helper puts on the tab)
+    t.fg = CreateFrame("Frame", nil, t)
+    t.fg:SetAllPoints(t)
+    t.fg:SetFrameLevel((t:GetFrameLevel() or 1) + 3)
+    t.text = t.fg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     t.text:SetPoint("LEFT", 4, 0)
     t.text:SetPoint("RIGHT", -4, 0)
     t.text:SetJustifyH("CENTER")
     if t.text.SetWordWrap then t.text:SetWordWrap(false) end
-    t.pin = t:CreateTexture(nil, "OVERLAY")
-    t.pin:SetColorTexture(1, 0.82, 0.25, 1)
+    t.pin = t.fg:CreateTexture(nil, "OVERLAY")
     t.pin:SetHeight(2)
     t.pin:SetPoint("BOTTOMLEFT", 1, 1)
     t.pin:SetPoint("BOTTOMRIGHT", -1, 1)
     t.pin:Hide()
     t:SetScript("OnEnter", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0.55, 0.6, 0.85, 1) end
+        Style(self, true)
         if not pinned or showing ~= self.member then pinned = false ShowPopup(self.member) end
         for _, o in ipairs(tabs) do o.pin:SetShown(pinned and o.member == showing) end
     end)
     t:SetScript("OnLeave", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0.25, 0.28, 0.4, 1) end
+        Style(self, false)
     end)
     t:SetScript("OnClick", function(self)
         if pinned and showing == self.member then
@@ -184,7 +221,7 @@ local function Tab(i)
             ShowPopup(self.member)
             pinned = true
         end
-        for _, o in ipairs(tabs) do o.pin:SetShown(pinned and o.member == showing) end
+        for _, o in ipairs(tabs) do o.pin:SetShown(pinned and o.member == showing) Style(o, o == self) end
     end)
     tabs[i] = t
     return t
@@ -215,7 +252,7 @@ function mod.RxpPartyRefresh()
     if not guide then return end
     if not strip then
         strip = CreateFrame("Frame", "MMTQoLRxpPartyStrip", guide)
-        strip:SetHeight(18)
+        strip:SetHeight(20)
         strip:SetScript("OnUpdate", WatchMouse)
     end
     -- (RestedXP may make its new guide window after us, or switch looks)
@@ -235,7 +272,7 @@ function mod.RxpPartyRefresh()
         strip.mode = "row"
         strip:SetPoint("TOPLEFT", guide, "BOTTOMLEFT", 2, -1)
         strip:SetPoint("TOPRIGHT", guide, "BOTTOMRIGHT", -2, -1)
-        strip:SetHeight(18)
+        strip:SetHeight(20)
     else
         strip.mode = (screenW > 0 and centre * gs > screenW * us / 2) and "left" or "right"
         if strip.mode == "left" then
@@ -244,7 +281,7 @@ function mod.RxpPartyRefresh()
             strip:SetPoint("TOPLEFT", guide, "TOPRIGHT", 2, 0)
         end
         strip:SetWidth(COLUMN_W)
-        strip:SetHeight(math.max(18, n * 20 - 2))
+        strip:SetHeight(math.max(20, n * 22 - 2))
     end
     local width = (guide:GetWidth() or 240) - 4
     local each = n > 0 and (width - (n - 1) * 2) / n or width
@@ -256,11 +293,13 @@ function mod.RxpPartyRefresh()
             t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * (each + 2), 0)
             t:SetWidth(math.max(20, each))
         else
-            t:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -(i - 1) * 20)
+            t:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -(i - 1) * 22)
             t:SetWidth(COLUMN_W)
         end
         local col = (not m.index or not mine) and GREY or (m.index == mine and GREEN or YELLOW)
-        t.text:SetText(m.index and ("%s %s%d|r"):format(m.name, col, m.index) or m.name)
+        local first = m.name:match("^(%S+)") or m.name   -- (RestedXP's names can have a second word)
+        t.text:SetText(m.index and ("%s %s%d|r"):format(first, col, m.index) or first)
+        Style(t, false)
         t.pin:SetShown(pinned and showing == m.name)
         t:Show()
     end

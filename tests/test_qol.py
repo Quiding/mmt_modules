@@ -1655,7 +1655,12 @@ run(A, amod, r"""function(m)
   assert(m.M.db.rxPartyStrip == true, "strip on by default")
   local list = m.RxpPartyMembers()
   assert(#list == 2 and list[1].name == "Bertouz" and list[1].index == 55 and list[2].index == 61, "members")
+  local themed = 0
+  RXP.v2.GetTheme = function() return { font = "Fonts\FRIZQT__.TTF", edge = {}, backgroundColors = { common = { 0, 0, 0, 1 } },
+    borderColors = { commonEdge = { 1, 1, 1, 1 } }, textColor = { title = { 1, 1, 1 }, inactivePartyTab = { 0.7, 0.7, 0.7 } } } end
+  RXP.ui = { v2 = { ApplyFrameBackdrop = function(_, frame, edge, bg, border) themed = themed + 1 end } }
   m.RxpPartyHook()
+  assert(themed >= 2, "tabs not in RestedXP's theme: " .. themed)
   assert(frame.shown == false, "RestedXP's window should be hidden")
   RXP.v2.RefreshActivePartyTabs(RXP.v2)
   assert(frame.shown == false, "RestedXP showing it again should be undone")
