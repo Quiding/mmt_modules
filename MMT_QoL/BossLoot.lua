@@ -25,8 +25,9 @@ local M = mod.M
 
 local F
 local CHECK_EVERY = 3        -- s: my corpse check while a boss has loot for me
+local ADOPT = 120            -- s: a loot window this soon after a kill with no known corpse is the boss's
 local KEEP = 300             -- s: a boss is watched this long after the kill
-local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0 }
+local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0, adopted = 0 }
 mod.bls = bls
 
 local function Safe(fn, ...)
@@ -107,10 +108,29 @@ local function Slot(i)
     return name, quest
 end
 
+local Share   -- (below)
+
+-- a kill whose corpse nobody knew (the game hides the boss during the fight): the
+-- first loot window after it, from a creature, is the boss's
+local function Pending()
+    local best, bestBoss
+    local now = GetTime()
+    for boss, rec in pairs(mine) do
+        if not next(rec.guids) and now - rec.at <= ADOPT and (not best or rec.at > best.at) then best, bestBoss = rec, boss end
+    end
+    return bestBoss, best
+end
+
+local function Known(guid)
+    for _, rec in pairs(mine) do if rec.guids[guid] then return true end end
+    return false
+end
+
 local function ScanLoot()
     if not next(mine) or not GetNumLootItems then return end
     local n = Safe(GetNumLootItems) or 0
     local seen = {}     -- [rec] = { real, quest }
+    local readable = false
     for i = 1, n do
         local name, quest = Slot(i)
         local real = type(name) == "string" and name:lower():find(REAL, 1, true) ~= nil
@@ -118,6 +138,16 @@ local function ScanLoot()
         for s = 2, #src, 2 do
             local guid = src[s]
             if type(guid) == "string" and not MMT.IsSecret(guid) then
+                readable = true
+                if not Known(guid) and (guid:find("^Creature%-") or guid:find("^Vehicle%-")) then
+                    local boss, rec = Pending()
+                    if rec then
+                        rec.guids[guid] = boss
+                        bls.adopted = bls.adopted + 1
+                        M:Debug("boss loot: %s's corpse from my loot window", boss)
+                        Share(boss, rec.guids)
+                    end
+                end
                 for _, rec in pairs(mine) do
                     if rec.guids[guid] then
                         local f = seen[rec] or {}
@@ -129,6 +159,7 @@ local function ScanLoot()
             end
         end
     end
+    if not readable and n > 0 and Pending() then M:Debug("boss loot: loot window, but its source can't be read") end
     for rec, f in pairs(seen) do
         local flags = (f.real and "R" or "") .. (f.quest and "Q" or "")
         if f.real and not (rec.flags or ""):find("R") then bls.reals = bls.reals + 1 end
@@ -150,18 +181,33 @@ local function CheckMine()
 end
 mod.BossLootCheck = CheckMine
 
-local function OnEncounterEnd(_, name)
+Share = function(name, guids)
+    local list = {}
+    for g in pairs(guids) do list[#list + 1] = g end
+    if #list == 0 then return end
+    table.sort(list)
+    MMT.SendToTeam(("QBLG:%s:%s"):format(mod.Esc(name), table.concat(list, ",")), true)
+end
+
+local function OnEncounterEnd(_, name, _, _, success)
     if not (mod.Active(F) and encounter) then encounter = nil return end
     name = (type(name) == "string" and not MMT.IsSecret(name) and name) or encounter.name
     Remember("target")
     Remember("mouseover")
     local guids = encounter.guids
     encounter = nil
-    if not name or not next(guids) then M:Debug("boss loot: %s ended, no boss corpse known", tostring(name)) return end
-    local list = {}
-    for g in pairs(guids) do list[#list + 1] = g end
-    table.sort(list)
-    MMT.SendToTeam(("QBLG:%s:%s"):format(mod.Esc(name), table.concat(list, ",")), true)
+    if not name then return end
+    local won = success == 1 or success == true
+    if not next(guids) then
+        -- (the game hid the boss: its corpse comes from the first loot window, mine or a team member's)
+        if won and not mine[name] then
+            mine[name] = { guids = {}, at = GetTime() }
+            bls.kills = bls.kills + 1
+        end
+        M:Debug("boss loot: %s ended, no boss corpse known yet%s", name, won and " - waiting for a loot window" or "")
+        return
+    end
+    Share(name, guids)
     local rec = mine[name]
     if rec then
         for g, n in pairs(guids) do rec.guids[g] = n end   -- (a team member's came first)
@@ -315,7 +361,7 @@ F = mod.Feature({
     checkText = "Remind me until the whole team has looted a boss",
     tip = "After a dungeon or raid boss dies, the FTL leader (or everyone, see below) is told who of the team still has loot on its corpse - again every so often until all of them have looted it.",
     notes = {
-        "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse - and the team tells it, so one that never targeted the boss counts too), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
+        "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse - and the team tells it, so one that never targeted the boss counts too; when the game hides the boss, the first loot window opened after the kill tells which corpse it is), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
         "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
         "A Tarnished Undermine Real or a quest item is named on its own: once a character has opened the boss's loot and left it in there, the reminder says so (\"... still has a Tarnished Undermine Real on it!\", \"... still has a quest item on it!\"). This also works with personal loot - each character tells about its own loot window. Only the encounter's boss counts, never other dead quest mobs.",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
@@ -344,8 +390,8 @@ F = mod.Feature({
     Report = function(add)
         local n = 0
         for _ in pairs(mine) do n = n + 1 end
-        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
-            bls.shown, bls.reals, bls.quests, bls.guidsGot, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
+        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d adopted=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
+            bls.shown, bls.reals, bls.quests, bls.guidsGot, bls.adopted, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
         for boss, k in pairs(kills) do
             local list = mod.BossLootLeft(boss)
             for i, key in ipairs(list) do

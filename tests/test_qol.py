@@ -1843,7 +1843,7 @@ run(A, amod, r"""function(m)
   EVENTS.ENCOUNTER_END(3, "Ragefire Trogg", 1, 5, 1)
   RunTimers()
   assert(#SENT == 0, "nothing known, nothing sent: " .. tostring(SENT[1]))
-  assert(not B.mine["Ragefire Trogg"], "not watched yet")
+  assert(B.mine["Ragefire Trogg"] and not next(B.mine["Ragefire Trogg"].guids), "waits for its corpse")
   B.OnGuids("Main-Realm", nil, "Ragefire Trogg:" .. G)
   RunTimers()
   assert(B.mine["Ragefire Trogg"] and B.mine["Ragefire Trogg"].guids[G], "shared corpse not watched")
@@ -1862,5 +1862,31 @@ run(A, amod, r"""function(m)
   for k, v in pairs(save) do _G[k] = v end
   C_Timer.After = after
   m.M.db.bossLoot = false
+  -- the game hid the boss: the first loot window after the kill gives its corpse
+  local save2 = { GetNumLootItems = GetNumLootItems, GetLootSlotLink = GetLootSlotLink, GetLootSourceInfo = GetLootSourceInfo }
+  local H = "Creature-0-1-2-3-8888-0001"
+  m.M.db.bossLoot = true
+  local inst = IsInInstance
+  IsInInstance = function() return true, "party" end
+  UnitGUID = function() return nil end
+  CanLootUnit = function(g) return g == H end
+  EVENTS.ENCOUNTER_START(5, "Bael'Gar")
+  EVENTS.ENCOUNTER_END(5, "Bael'Gar", 1, 5, 1)
+  assert(B.mine["Bael'Gar"] and not next(B.mine["Bael'Gar"].guids), "pending kill not kept")
+  GetNumLootItems = function() return 1 end
+  GetLootSlotLink = function() return "|cffffffff|Hitem:1:::|h[Linen Cloth]|h|r" end
+  GetLootSourceInfo = function() return H, 1 end
+  SENT = {}
+  EVENTS.LOOT_OPENED()
+  assert(B.mine["Bael'Gar"].guids[H], "corpse not taken from the loot window")
+  assert(SENT[1] == "QBLG:Bael'Gar:" .. H, "corpse not shared: " .. tostring(SENT[1]))
+  for k, v in pairs(save2) do _G[k] = v end
+  -- a wipe keeps nothing
+  EVENTS.ENCOUNTER_START(6, "Hakkar")
+  EVENTS.ENCOUNTER_END(6, "Hakkar", 1, 5, 0)
+  assert(not B.mine["Hakkar"], "a wipe is watched")
+  IsInInstance = inst
+  m.M.db.bossLoot = false
+  RunTimers()
   return "boss loot: corpse shared with the team"
 end""")
