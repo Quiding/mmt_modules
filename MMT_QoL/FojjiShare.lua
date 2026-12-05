@@ -1,8 +1,9 @@
 -- MMT Quality of life: FojjiCore's auction scan to the team.
 -- FojjiCore Professions puts a "Scan" button on the auction house; its scan keeps
 -- the lowest price and how many are up per item in FojjiCore's own data
--- (FojjiCoreDB.auctions[realm-faction].items[itemID] = { min, n, t, atLeast, days }),
--- not in Auctionator. When this character's scan is done (FojjiCore says so through
+-- (FojjiCoreDB.auctions[realm-faction]: since FojjiCore 4.0.91 each item is a line of text in
+-- .p[itemID] = "min fair n t flag before history name", and .items[itemID] unpacks one when
+-- asked; before, .items[itemID] = { min, n, t, atLeast, days } tables), not in Auctionator. When this character's scan is done (FojjiCore says so through
 -- Auctions.OnChange: its last-scan time moves on), that scan's items go to the
 -- online team; each member's FojjiCore takes them, and its Auctionator too (as
 -- that day's price), so tooltips there know them as well.
@@ -46,6 +47,54 @@ local function Store()
     if ok and type(s) == "table" and type(s.items) == "table" then return s end
 end
 
+-- every priced item: fn(itemID, entry). The packed lines (s.p, unpacked through s.items' own
+-- lookup) and the plain tables in s.items (older saves, and what we put there: a table there is
+-- what FojjiCore reads first, and it packs them itself a few at a time)
+local function Each(s, fn)
+    if type(s.p) == "table" then
+        for id, line in pairs(s.p) do
+            if type(line) == "string" and rawget(s.items, id) == nil then
+                local e = s.items[id]
+                if type(e) == "table" then fn(id, e) end
+            end
+        end
+    end
+    for id, e in pairs(s.items) do if type(e) == "table" then fn(id, e) end end
+end
+mod.FojjiEach = Each
+
+-- a changed entry goes into s.items as its own table: an unpacked line is only FojjiCore's
+-- passing copy, changing that one would be lost
+local function Copy(e)
+    local c = {}
+    if type(e) == "table" then for k, v in pairs(e) do c[k] = v end end
+    return c
+end
+
+-- the item's daily prices: { [day] = price } from either form (h "day:price;day:price" or days)
+local function ReadDays(e)
+    local out = {}
+    if type(e.h) == "string" then
+        for day, price in e.h:gmatch("(%d+):([%d%.]+)") do out[tonumber(day)] = tonumber(price) end
+    elseif type(e.days) == "table" then
+        for day, price in pairs(e.days) do out[day] = price end
+    end
+    return out
+end
+local function WriteDays(e, days, today, packed)
+    local order = {}
+    for day in pairs(days) do if today - day < HISTORY_DAYS then order[#order + 1] = day end end
+    table.sort(order)
+    if packed then
+        for i, day in ipairs(order) do order[i] = day .. ":" .. days[day] end
+        e.h, e.days = #order > 0 and table.concat(order, ";") or nil, nil
+    else
+        local t = {}
+        for _, day in ipairs(order) do t[day] = days[day] end
+        e.days, e.h = t, nil
+    end
+end
+
 -- the key FojjiCore keeps this character's prices under (realm-faction, as it builds it)
 local function RealmKey()
     local realm = GetRealmName and GetRealmName() or "?"
@@ -81,14 +130,14 @@ function mod.FojjiPayload()
     local when = LastScan(s)
     if not s or when == 0 then return nil, 0, 0 end
     local parts, n = {}, 0
-    for id, e in pairs(s.items) do
+    Each(s, function(id, e)
         -- FojjiCore stamps every item its scan priced with the scan's time
-        if type(id) == "number" and type(e) == "table" and type(e.min) == "number" and e.min > 0 and e.t == when then
+        if type(id) == "number" and type(e.min) == "number" and e.min > 0 and e.t == when then
             n = n + 1
             local price = ("%.1f"):format(e.min):gsub("%.0$", "")
             parts[n] = ("%d=%s,%d%s"):format(id, price, tonumber(e.n) or 0, e.atLeast and ",+" or "")
         end
-    end
+    end)
     table.sort(parts)
     return table.concat(parts, ";"), n, when
 end
@@ -138,19 +187,21 @@ end
 -- one item into FojjiCore's data: only when ours is older
 local function Put(s, e, when, day)
     local id, price, count, atLeast = e[1], e[2], e[3], e[4]
-    local mine = s.items[id]
-    if mine and (tonumber(mine.t) or 0) >= when then return false end
-    if not mine then mine = {}; s.items[id] = mine end
+    local cur = s.items[id]
+    if cur and (tonumber(cur.t) or 0) >= when then return false end
+    local mine = Copy(cur)
     mine.min, mine.n, mine.t = price, count, when
+    mine.fair = nil   -- (FojjiCore's "fair" price was for its own older listings: the lowest stands now)
     if atLeast then
         if not mine.atLeast then mine.before = mine.n end
         mine.atLeast = true
     else
         mine.atLeast, mine.before = nil, nil
     end
-    mine.days = mine.days or {}
-    if not mine.days[day] or price < mine.days[day] then mine.days[day] = price end
-    for d in pairs(mine.days) do if day - d >= HISTORY_DAYS then mine.days[d] = nil end end
+    local days = ReadDays(mine)
+    if not days[day] or price < days[day] then days[day] = price end
+    WriteDays(mine, days, day, type(s.p) == "table")
+    rawset(s.items, id, mine)
     return true
 end
 
@@ -182,8 +233,14 @@ function mod.FojjiTake(entries, when, full, adb, done)
         if full then
             local seen = {}
             for _, e in ipairs(entries) do seen[e[1]] = true end
-            for id, e in pairs(s.items) do
-                if not seen[id] and type(e) == "table" and (tonumber(e.t) or 0) < when then e.n, e.atLeast, e.before = 0, nil, nil end
+            local gone = {}
+            Each(s, function(id, e)
+                if not seen[id] and (tonumber(e.t) or 0) < when and (tonumber(e.n) or 0) > 0 then gone[#gone + 1] = { id, e } end
+            end)
+            for _, g in ipairs(gone) do
+                local c = Copy(g[2])
+                c.n, c.atLeast, c.before = 0, nil, nil
+                rawset(s.items, g[1], c)
             end
             s.scanned = math.max(tonumber(s.scanned) or 0, when)
         else

@@ -260,4 +260,41 @@ run(B, bmod, r'''function(m)
   assert(m.AuctionatorToFojji({ { "5", 1, 1 } }, CLOCK + 600) == false and s.items[5] == nil, "option off")
   return "auctionator prices into FojjiCore"
 end''')
+# FojjiCore 4.0.91+: each item a line of text in s.p, s.items unpacks one when asked
+run(B, bmod, r'''function(m)
+  m.M.db.fjTake = true
+  local s = FojjiCoreNS.Auctions.Store()
+  for id in pairs(s.items) do s.items[id] = nil end
+  local T = CLOCK + 1000
+  s.p = { [2589] = ("120 - 40 %d - - %d:110 Linen Cloth"):format(T, math.floor(T / 86400) - 1),
+          [2592] = ("300 - 5 %d a 9 - Wool Cloth"):format(T) }
+  s.items = setmetatable({}, { __index = function(_, id)
+    local line = s.p[id]
+    if type(line) ~= "string" then return nil end
+    local min, fair, n, t, flag, before, h, name = line:match("^(%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+) ?(.*)$")
+    return { min = tonumber(min), fair = tonumber(fair), n = tonumber(n), t = tonumber(t), atLeast = flag == "a" or nil,
+      before = tonumber(before), h = h ~= "-" and h or nil, name = name ~= "" and name or nil }
+  end })
+  s.scanned, s.partial = T, nil
+  local payload, n = m.FojjiPayload()
+  assert(n == 2, "packed items to send: " .. tostring(n))
+  assert(payload:find("2589=120,40", 1, true) and payload:find("2592=300,5,+", 1, true), "payload: " .. tostring(payload))
+  -- a newer price from the team: a table of its own in s.items (FojjiCore packs it), history as text
+  local done = false
+  assert(m.FojjiTake({ { 2589, 100, 50, false } }, T + 100, false, nil, function() done = true end))
+  FRAMES()
+  local e = rawget(s.items, 2589)
+  assert(done and e and e.min == 100 and e.n == 50 and e.t == T + 100, "not taken")
+  assert(type(e.h) == "string" and e.days == nil and e.name == "Linen Cloth", "history / name: " .. tostring(e.h))
+  assert(e.h:find(":110", 1, true) and e.h:find(":100", 1, true), "both days kept: " .. e.h)
+  assert(s.items[2589].min == 100, "FojjiCore reads ours")
+  -- a full scan from the team: what it didn't see has none up
+  assert(m.FojjiTake({ { 2589, 90, 60, false } }, T + 200, true, nil, function() end))
+  FRAMES()
+  local w = rawget(s.items, 2592)
+  assert(w and w.n == 0 and not w.atLeast and w.min == 300, "unseen item: " .. tostring(w and w.n))
+  s.p = nil
+  s.items = {}
+  return "packed FojjiCore store: sent and taken"
+end''')
 print('fojji share ok')
