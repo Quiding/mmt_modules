@@ -1888,5 +1888,38 @@ run(A, amod, r"""function(m)
   IsInInstance = inst
   m.M.db.bossLoot = false
   RunTimers()
+  -- daily Reals: a Real boss (Bael'Gar, encounter 235) gives me one; once I have it, "D"
+  m.M.db.bossLoot = true
+  m.M.db.blDaily = nil
+  IsInInstance = function() return true, "party" end
+  GetServerTime = GetServerTime or function() return 1000000 end
+  C_CurrencyInfo = C_CurrencyInfo or { GetCurrencyInfo = function() return { quantity = 10, maxQuantity = 0 } end }
+  local BG = "Creature-0-1-2-3-9016-0002"
+  B.mine["Bael'Gar"] = nil
+  CanLootUnit = function(g) return g == BG end
+  EVENTS.ENCOUNTER_START(235, "Bael'Gar")
+  EVENTS.ENCOUNTER_END(235, "Bael'Gar", 1, 5, 1)
+  SENT = {}
+  B.OnGuids("Main-Realm", nil, "Bael'Gar:" .. BG)
+  RunTimers()
+  local got = false for _, x in ipairs(SENT) do if x == "QBLK:Bael'Gar:1:R" then got = true end end
+  assert(got, "Real expected: " .. table.concat(SENT, " / ") .. " enc=" .. tostring(B.mine["Bael'Gar"] and B.mine["Bael'Gar"].enc))
+  m.BossLootCurrency(nil, 3469, 11, 1)
+  RunTimers()
+  assert(m.BossLootDailyDone(235), "daily not marked")
+  assert(SENT[#SENT] == "QBLK:Bael'Gar:1:D", "after the Real: " .. tostring(SENT[#SENT]))
+  -- the leader hears "D" and says so
+  m.M.db.blShow = "ALL"
+  B.OnReport("Bob-Realm", nil, "Bael'Gar:1:D")
+  PRINTS = {}
+  m.BossLootRemind("Bael'Gar")
+  local had = false
+  for _, p in ipairs(PRINTS) do if p:find("already looted by", 1, true) and p:find("Bob", 1, true) then had = true end end
+  assert(had, "no already-looted line: " .. table.concat(PRINTS, " / "))
+  m.M.db.blDaily = nil
+  m.M.db.bossLoot = false
+  m.M.db.blShow = "LEADER"
+  IsInInstance = inst
+  RunTimers()
   return "boss loot: corpse shared with the team"
 end""")

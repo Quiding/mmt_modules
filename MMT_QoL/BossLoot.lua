@@ -27,7 +27,7 @@ local F
 local CHECK_EVERY = 3        -- s: my corpse check while a boss has loot for me
 local ADOPT = 120            -- s: a loot window this soon after a kill with no known corpse is the boss's
 local KEEP = 300             -- s: a boss is watched this long after the kill
-local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0, adopted = 0 }
+local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0, adopted = 0, dailies = 0 }
 mod.bls = bls
 
 local function Safe(fn, ...)
@@ -45,6 +45,132 @@ local mine = {}              -- [boss name] = { guids = {...}, left = bool|nil, 
 local REAL = "undermine real"   -- (in the item's name: "Tarnished Undermine Real")
 local REAL_CURRENCY = 3469       -- on Forever the Real is a currency (as Nova Instance Tracker has it)
 local REAL_ITEM = 226404         -- (the item, elsewhere)
+local REAL_CAP = 165             -- (Forever's cap, when the game doesn't say)
+
+-- the bosses that give a Real once a day to each character: encounter ID -> its creature IDs
+-- (Nova Instance Tracker's list for Forever)
+local REAL_BOSSES = {
+    [2797] = { 11058 },   -- Ezra Grimm
+    [472] = { 10516 },   -- The Unforgiven
+    [2798] = { 11143 },   -- Postmaster Malown
+    [474] = { 10808 },   -- Timmy the Cruel
+    [476] = { 11032 },   -- Malor the Zealous
+    [475] = { 10997 },   -- Cannon Master Willey
+    [477] = { 10811 },   -- Archivist Galford
+    [478] = { 10812 },   -- Balnazzar
+    [480] = { 10437 },   -- Nerub'enkan
+    [479] = { 10436 },   -- Baroness Anastari
+    [481] = { 10438 },   -- Maleki the Pallid
+    [482] = { 10435 },   -- Magistrate Barthilas
+    [483] = { 10439 },   -- Ramstein the Gorger
+    [484] = { 10440 },   -- Baron Rivendare
+    [2805] = { 10506 },   -- Kirtonos the Herald
+    [2804] = { 10503 },   -- Jandice Barov
+    [2811] = { 11622 },   -- Rattlegore
+    [2809] = { 10433 },   -- Marduk Blackpool
+    [2813] = { 10432 },   -- Vectus
+    [2810] = { 10508 },   -- Ras Frostwhisper
+    [2803] = { 10505 },   -- Instructor Malicia
+    [2802] = { 11261 },   -- Doctor Theolen Krastinov
+    [2808] = { 10901 },   -- Lorekeeper Polkelt
+    [2812] = { 10507 },   -- The Ravenian
+    [2807] = { 10504 },   -- Lord Alexei Barov
+    [2806] = { 10502 },   -- Lady Illucia Barov
+    [2801] = { 1853 },   -- Darkmaster Gandling
+    [235] = { 9016 },   -- Bael'Gar
+    [232] = { 9017 },   -- Lord Incendius
+    [234] = { 9056 },   -- Fineous Darkvire
+    [236] = { 9033 },   -- General Angerforge
+    [237] = { 8983 },   -- Golem Lord Argelmach
+    [238] = { 9537 },   -- Hurley Blackbreath
+    [239] = { 9502 },   -- Phalanx
+    [242] = { 9156 },   -- Ambassador Flamelash
+    [244] = { 9938 },   -- Magmus
+    [2790] = { 9019 },   -- Emperor Dagran Thaurissan
+    [343] = { 11490 },   -- Zevrim Thornhoof
+    [344] = { 13280 },   -- Hydrospawn
+    [345] = { 14327 },   -- Lethtendris
+    [346] = { 11492 },   -- Alzzin the Wildshaper
+    [350] = { 11489 },   -- Tendris Warpwood
+    [347] = { 11488 },   -- Illyanna Ravenoak
+    [348] = { 11487 },   -- Magister Kalendris
+    [349] = { 11496 },   -- Immol'thar
+    [361] = { 11486 },   -- Prince Tortheldrin
+    [368] = { 11501 },   -- King Gordok
+    [3062] = { 9816 },   -- Pyroguard Emberseer
+    [3063] = { 10429 },   -- Warchief Rend Blackhand
+    [3068] = { 10430 },   -- The Beast
+    [3069] = { 10363 },   -- General Drakkisath
+    [267] = { 9196 },   -- Highlord Omokk
+    [268] = { 9236 },   -- Shadow Hunter Vosh'gajin
+    [269] = { 9237 },   -- War Master Voone
+    [270] = { 10596 },   -- Mother Smolderweb
+    [271] = { 10584 },   -- Urok Doomhowl
+    [274] = { 10220 },   -- Halycon
+    [273] = { 10268 },   -- Gizrul the Slavener
+    [275] = { 9568 },   -- Overlord Wyrmthalak
+    [3315] = {},   -- Withermaw
+    [3316] = {},   -- Impaan the Imprisoner
+    [3322] = {},   -- Bonesnout the Unbroken
+    [3323] = {},   -- Blackmaw Behemoth
+    [3327] = {},   -- Elder Shaman Bloodmane
+    [3334] = {},   -- Varrox Bleakhoof
+    [3336] = {},   -- Unbound Spirit
+    [3498] = { 253201 },   -- Titanosaur
+    [3499] = { 261811 },   -- Ravasaur Hunters
+    [3501] = { 261813 },   -- Venomridge
+    [3500] = { 261812 },   -- Thunderhoof
+    [3507] = { 262127 },   -- Direhorn Matriarch
+    [3502] = { 261809 },   -- Nanaya
+    [3582] = { 8580, 218624 },   -- Atal'alarion
+    [3589] = { 5710, 218721 },   -- Jammal'an the Prophet
+    [3588] = { 5721, 220833 },   -- Dreamscythe
+    [3586] = { 5719, 221942 },   -- Morphaz
+    [3583] = { 8443, 221394 },   -- Avatar of Hakkar
+    [3584] = { 5709, 218571 },   -- Shade of Eranikus
+}
+local NPC_ENCOUNTER = {}
+for enc, npcs in pairs(REAL_BOSSES) do for _, npc in ipairs(npcs) do NPC_ENCOUNTER[npc] = enc end end
+mod.BossLootRealBosses = REAL_BOSSES
+
+local function NpcOf(guid)
+    return tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+end
+
+local function ServerNow() return GetServerTime and GetServerTime() or (time and time()) or 0 end
+
+-- today's Reals of this character: M.db.blDaily[me][encounter] = when the day ends (server time)
+local function Daily()
+    local me = MMT.PlayerFull and MMT.PlayerFull() or UnitName("player") or "?"
+    M.db.blDaily = M.db.blDaily or {}
+    local mine = M.db.blDaily[me] or {}
+    M.db.blDaily[me] = mine
+    local now = ServerNow()
+    for enc, ends in pairs(mine) do if ends <= now then mine[enc] = nil end end
+    return mine
+end
+
+local function DailyDone(enc) return enc and Daily()[enc] ~= nil or false end
+mod.BossLootDailyDone = DailyDone
+
+local function MarkDaily(enc)
+    if not enc then return end
+    local now = ServerNow()
+    local left = C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset and Safe(C_DateAndTime.GetSecondsUntilDailyReset) or 86400
+    Daily()[enc] = now + left
+end
+
+local function Capped()
+    local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and Safe(C_CurrencyInfo.GetCurrencyInfo, REAL_CURRENCY)
+    if type(info) ~= "table" or type(info.quantity) ~= "number" or MMT.IsSecret(info.quantity) then return false end
+    local max = type(info.maxQuantity) == "number" and not MMT.IsSecret(info.maxQuantity) and info.maxQuantity > 0 and info.maxQuantity or REAL_CAP
+    return info.quantity >= max
+end
+
+-- a Real boss whose Real I haven't had today (and not at the cap)
+local function ExpectReal(rec)
+    return rec.enc and REAL_BOSSES[rec.enc] and not rec.gotReal and not DailyDone(rec.enc) and not Capped() or false
+end
 
 local function InInstance()
     if not IsInInstance then return false end
@@ -83,11 +209,16 @@ local OnReport   -- (below)
 local function SendState(boss, rec)
     local left = LootLeft(rec)
     if left == nil then return end
-    local flags = left and rec.flags or ""
+    local flags = rec.flags                       -- (what my loot window showed)
+    if flags == nil then flags = ExpectReal(rec) and "R" or "" end   -- (not opened yet: a Real boss gives me one)
+    if rec.gotReal then flags = flags:gsub("R", "") end
+    if not left then flags = "" end
+    -- D: a Real boss whose Real I already had today
+    if rec.enc and REAL_BOSSES[rec.enc] and (rec.gotReal or DailyDone(rec.enc)) then flags = flags .. "D" end
     if left == rec.left and flags == (rec.sentFlags or "") then return end
     rec.left = left
     if left then rec.sentLeft = true end
-    if not left and not rec.sentLeft then return end   -- never had loot here: nothing to say
+    if not left and not rec.sentLeft and not flags:find("D") then return end   -- never had loot here: nothing to say
     rec.sentFlags = flags
     local body = ("%s:%d%s"):format(mod.Esc(boss), left and 1 or 0, flags ~= "" and ":" .. flags or "")
     MMT.SendToTeam("QBLK:" .. body, true)
@@ -115,6 +246,7 @@ local function Slot(i)
 end
 
 local Share   -- (below)
+local lastLoot, lastLootAt   -- the watched corpse of my latest loot window (for a Real I get)
 
 -- a kill whose corpse nobody knew (the game hides the boss during the fight): the
 -- first loot window after it, from a creature, is the boss's
@@ -146,7 +278,12 @@ local function ScanLoot()
             if type(guid) == "string" and not MMT.IsSecret(guid) then
                 readable = true
                 if not Known(guid) and (guid:find("^Creature%-") or guid:find("^Vehicle%-")) then
-                    local boss, rec = Pending()
+                    local boss, rec
+                    local enc = NPC_ENCOUNTER[NpcOf(guid) or 0]
+                    if enc then    -- (a Real boss: its kill, also when it isn't the latest)
+                        for b, r in pairs(mine) do if r.enc == enc then boss, rec = b, r end end
+                    end
+                    if not rec then boss, rec = Pending() end
                     if rec then
                         rec.guids[guid] = boss
                         bls.adopted = bls.adopted + 1
@@ -156,6 +293,7 @@ local function ScanLoot()
                 end
                 for _, rec in pairs(mine) do
                     if rec.guids[guid] then
+                        lastLoot, lastLootAt = rec, GetTime()
                         local f = seen[rec] or {}
                         seen[rec] = f
                         f.real = f.real or real
@@ -195,7 +333,7 @@ Share = function(name, guids)
     MMT.SendToTeam(("QBLG:%s:%s"):format(mod.Esc(name), table.concat(list, ",")), true)
 end
 
-local function OnEncounterEnd(_, name, _, _, success)
+local function OnEncounterEnd(encID, name, _, _, success)
     if not (mod.Active(F) and encounter) then encounter = nil return end
     name = (type(name) == "string" and not MMT.IsSecret(name) and name) or encounter.name
     Remember("target")
@@ -204,11 +342,14 @@ local function OnEncounterEnd(_, name, _, _, success)
     encounter = nil
     if not name then return end
     local won = success == 1 or success == true
+    encID = type(encID) == "number" and not MMT.IsSecret(encID) and encID or nil
     if not next(guids) then
         -- (the game hid the boss: its corpse comes from the first loot window, mine or a team member's)
         if won and not mine[name] then
-            mine[name] = { guids = {}, at = GetTime() }
+            mine[name] = { guids = {}, at = GetTime(), enc = encID }
             bls.kills = bls.kills + 1
+        elseif mine[name] then
+            mine[name].enc = mine[name].enc or encID
         end
         M:Debug("boss loot: %s ended, no boss corpse known yet%s", name, won and " - waiting for a loot window" or "")
         return
@@ -218,9 +359,10 @@ local function OnEncounterEnd(_, name, _, _, success)
     if rec then
         for g, n in pairs(guids) do rec.guids[g] = n end   -- (a team member's came first)
     else
-        mine[name] = { guids = guids, at = GetTime() }
+        mine[name] = { guids = guids, at = GetTime(), enc = encID }
         bls.kills = bls.kills + 1
     end
+    mine[name].enc = mine[name].enc or encID
     M:Debug("boss loot: %s ended, watching its corpse", name)
     -- (sending works again a moment after the fight)
     C_Timer.After(2, CheckMine)
@@ -258,6 +400,25 @@ M:On("ENCOUNTER_END", function(...) local ok, err = pcall(OnEncounterEnd, ...) i
 M:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function() for i = 1, 5 do Remember("boss" .. i) end end)
 M:On("PLAYER_TARGET_CHANGED", function() Remember("target") end)
 M:On("UPDATE_MOUSEOVER_UNIT", function() Remember("mouseover") end)
+-- a Real for me: today's from the boss I looted (or the latest Real boss)
+local function OnCurrency(_, currencyType, _, change)
+    if currencyType ~= REAL_CURRENCY or MMT.IsSecret(currencyType) then return end
+    if type(change) == "number" and not MMT.IsSecret(change) and change <= 0 then return end
+    local rec = lastLoot and GetTime() - lastLootAt < 60 and lastLoot or nil
+    if not (rec and rec.enc and REAL_BOSSES[rec.enc]) then
+        rec = nil
+        for _, r in pairs(mine) do
+            if r.enc and REAL_BOSSES[r.enc] and not r.gotReal and (not rec or r.at > rec.at) then rec = r end
+        end
+    end
+    if not rec then return end
+    rec.gotReal = true
+    MarkDaily(rec.enc)
+    bls.dailies = bls.dailies + 1
+    C_Timer.After(0.5, CheckMine)
+end
+mod.BossLootCurrency = OnCurrency
+M:On("CURRENCY_DISPLAY_UPDATE", function(...) if next(mine) then pcall(OnCurrency, ...) end end)
 M:On("LOOT_OPENED", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_SLOT_CLEARED", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_CLOSED", function() if next(mine) then C_Timer.After(0.5, CheckMine) end end)
@@ -265,6 +426,7 @@ M:On("LOOT_CLOSED", function() if next(mine) then C_Timer.After(0.5, CheckMine) 
 ---------------------------------------------------------------------------
 -- The reminder (on the leader, or everyone)
 ---------------------------------------------------------------------------
+local hadReal = {}           -- [boss] = { [key] = true }: had today's Real from it already
 local kills = {}             -- [boss] = { at, left = { [key] = true|false }, real = { [key] = true }, quest = { [key] = true }, said, done }
 
 local function ShowsHere()
@@ -314,6 +476,13 @@ local function Remind(boss)
         Say(("Loot %s: %s %s a Tarnished Undermine Real on it!"):format(boss, table.concat(reals, ", "),
             #reals == 1 and "still has" or "still have"), 1, 0.82, 0)
     end
+    local had = {}
+    for key in pairs(hadReal[boss] or {}) do had[#had + 1] = Who(key) end
+    table.sort(had)
+    if #had > 0 and not k.saidHad then
+        k.saidHad = true
+        MMT.Print("|cffa0a0a0%s: today's Tarnished Undermine Real already looted by %s.|r", boss, table.concat(had, ", "))
+    end
     if #quests > 0 then
         Say(("Loot %s: %s %s a quest item on it!"):format(boss, table.concat(quests, ", "),
             #quests == 1 and "still has" or "still have"), 1, 1, 0.3)
@@ -326,10 +495,16 @@ end
 mod.BossLootRemind = Remind
 
 OnReport = function(key, _, body)
-    local boss, left, flags = body:match("^(.*):([01]):([RQ]+)$")
+    local boss, left, flags = body:match("^(.*):([01]):([RQD]+)$")
     if not boss then boss, left = body:match("^(.*):([01])$") end
     if not boss then return end
     boss = mod.Unesc(boss)
+    if flags and flags:find("D") then
+        hadReal[boss] = hadReal[boss] or {}
+        hadReal[boss][key] = true
+    elseif hadReal[boss] then
+        hadReal[boss][key] = nil
+    end
     bls.got = bls.got + 1
     local now = GetTime()
     for b, k in pairs(kills) do if now - k.at > KEEP then kills[b] = nil end end
@@ -370,6 +545,7 @@ F = mod.Feature({
         "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse - and the team tells it, so one that never targeted the boss counts too; when the game hides the boss, the first loot window opened after the kill tells which corpse it is), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
         "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
         "A Tarnished Undermine Real or a quest item is named on its own: once a character has opened the boss's loot and left it in there, the reminder says so (\"... still has a Tarnished Undermine Real on it!\", \"... still has a quest item on it!\"). This also works with personal loot - each character tells about its own loot window. Only the encounter's boss counts, never other dead quest mobs.",
+        "Daily Reals: the bosses that give each character one Tarnished Undermine Real a day (Nova Instance Tracker's list) count it before anyone opens the loot - a character that hasn't had that boss's Real today (and isn't at the cap) is named for it. One that already had it today is listed once as \"already looted\".",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
     },
     tags = { QBLK = OnReport, QBLG = OnGuids },
@@ -396,8 +572,8 @@ F = mod.Feature({
     Report = function(add)
         local n = 0
         for _ in pairs(mine) do n = n + 1 end
-        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d adopted=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
-            bls.shown, bls.reals, bls.quests, bls.guidsGot, bls.adopted, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
+        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d adopted=%d dailyReals=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
+            bls.shown, bls.reals, bls.quests, bls.guidsGot, bls.adopted, (function() local n = 0 for _ in pairs(Daily()) do n = n + 1 end return n end)(), tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
         for boss, k in pairs(kills) do
             local list = mod.BossLootLeft(boss)
             for i, key in ipairs(list) do
