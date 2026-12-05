@@ -30,6 +30,20 @@ local KEEP = 300             -- s: a boss is watched this long after the kill
 local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0, guidsGot = 0, adopted = 0, dailies = 0 }
 mod.bls = bls
 
+-- a short log of its own (M.db.blTrace, the last 40 lines; also the debug log), kept in the
+-- saved variables so a kill that went wrong can be read afterwards
+local function Trace(fmt, ...)
+    local ok, line = pcall(string.format, fmt, ...)
+    line = ok and line or fmt
+    M:Debug("boss loot: %s", line)
+    if not M.db then return end
+    M.db.blTrace = M.db.blTrace or {}
+    local t = M.db.blTrace
+    t[#t + 1] = (date and date("%m-%d %H:%M:%S ") or "") .. line
+    while #t > 40 do table.remove(t, 1) end
+end
+mod.BossLootTrace = Trace
+
 local function Safe(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, v = pcall(fn, ...)
@@ -208,6 +222,9 @@ local OnReport   -- (below)
 
 local function SendState(boss, rec)
     local left = LootLeft(rec)
+    -- no corpse known (the game hid the boss, the loot window was emptied at once): a Real boss
+    -- still owes me today's Real until I get it (as Nova Instance Tracker counts it)
+    if left == nil and rec.enc and REAL_BOSSES[rec.enc] then left = ExpectReal(rec) end
     if left == nil then return end
     local flags = rec.flags                       -- (what my loot window showed)
     if flags == nil then flags = ExpectReal(rec) and "R" or "" end   -- (not opened yet: a Real boss gives me one)
@@ -223,6 +240,7 @@ local function SendState(boss, rec)
     local body = ("%s:%d%s"):format(mod.Esc(boss), left and 1 or 0, flags ~= "" and ":" .. flags or "")
     MMT.SendToTeam("QBLK:" .. body, true)
     bls.sent = bls.sent + 1
+    Trace("sent %s", body)
     OnReport(MMT.PlayerFull(), nil, body)   -- (our own answer, too)
 end
 
@@ -288,7 +306,7 @@ local function ScanLoot()
                     if rec then
                         rec.guids[guid] = boss
                         bls.adopted = bls.adopted + 1
-                        M:Debug("boss loot: %s's corpse from my loot window", boss)
+                        Trace("%s's corpse from my loot window", boss)
                         Share(boss, rec.guids)
                     end
                 end
@@ -304,7 +322,7 @@ local function ScanLoot()
             end
         end
     end
-    if not readable and n > 0 and Pending() then M:Debug("boss loot: loot window, but its source can't be read") end
+    if not readable and Pending() then Trace("loot window (%d slots), but its source can't be read", n) end
     for rec, f in pairs(seen) do
         local flags = (f.real and "R" or "") .. (f.quest and "Q" or "")
         if f.real and not (rec.flags or ""):find("R") then bls.reals = bls.reals + 1 end
@@ -335,7 +353,11 @@ Share = function(name, guids)
 end
 
 local function OnEncounterEnd(encID, name, _, _, success)
-    if not (mod.Active(F) and encounter) then encounter = nil return end
+    if not mod.Active(F) then encounter = nil return end
+    local id = type(encID) == "number" and not MMT.IsSecret(encID) and encID or nil
+    -- (a reload during the fight: no start seen - a Real boss still counts)
+    if not encounter and id and REAL_BOSSES[id] and InInstance() then encounter = { guids = {} } end
+    if not encounter then return end
     name = (type(name) == "string" and not MMT.IsSecret(name) and name) or encounter.name
     Remember("target")
     Remember("mouseover")
@@ -352,7 +374,9 @@ local function OnEncounterEnd(encID, name, _, _, success)
         elseif mine[name] then
             mine[name].enc = mine[name].enc or encID
         end
-        M:Debug("boss loot: %s ended, no boss corpse known yet%s", name, won and " - waiting for a loot window" or "")
+        Trace("%s (encounter %s) %s, no corpse known yet%s", name, tostring(encID), won and "killed" or "not killed",
+            won and (REAL_BOSSES[encID or 0] and " - a Real boss: counted without one" or " - waiting for a loot window") or "")
+        if won then C_Timer.After(2, CheckMine) end
         return
     end
     Share(name, guids)
@@ -364,7 +388,7 @@ local function OnEncounterEnd(encID, name, _, _, success)
         bls.kills = bls.kills + 1
     end
     mine[name].enc = mine[name].enc or encID
-    M:Debug("boss loot: %s ended, watching its corpse", name)
+    Trace("%s (encounter %s) ended, watching its corpse", name, tostring(encID))
     -- (sending works again a moment after the fight)
     C_Timer.After(2, CheckMine)
 end
@@ -387,7 +411,7 @@ local function OnGuids(key, _, body)
     end
     bls.guidsGot = bls.guidsGot + added
     if added > 0 then
-        M:Debug("boss loot: %s's corpse from %s", boss, tostring(key))
+        Trace("%s's corpse from %s", boss, tostring(key))
         C_Timer.After(1, CheckMine)
     end
 end
@@ -397,7 +421,7 @@ M:On("ENCOUNTER_START", function(_, name)
     name = type(name) == "string" and not MMT.IsSecret(name) and name or nil
     encounter = { name = name, guids = {} }
 end)
-M:On("ENCOUNTER_END", function(...) local ok, err = pcall(OnEncounterEnd, ...) if not ok then M:Debug("boss loot: %s", tostring(err)) end end)
+M:On("ENCOUNTER_END", function(...) local ok, err = pcall(OnEncounterEnd, ...) if not ok then mod.BossLootTrace("error: %s", tostring(err)) end end)
 M:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function() for i = 1, 5 do Remember("boss" .. i) end end)
 M:On("PLAYER_TARGET_CHANGED", function() Remember("target") end)
 M:On("UPDATE_MOUSEOVER_UNIT", function() Remember("mouseover") end)
@@ -420,6 +444,8 @@ local function OnCurrency(_, currencyType, _, change)
 end
 mod.BossLootCurrency = OnCurrency
 M:On("CURRENCY_DISPLAY_UPDATE", function(...) if next(mine) then pcall(OnCurrency, ...) end end)
+-- (LOOT_READY too: a fast-loot addon empties the window before LOOT_OPENED)
+M:On("LOOT_READY", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_OPENED", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_SLOT_CLEARED", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_CLOSED", function() if next(mine) then C_Timer.After(0.5, CheckMine) end end)
@@ -474,8 +500,8 @@ local function Remind(boss)
         if not k.real[key] and not k.quest[key] then names[#names + 1] = Who(key) end
     end
     if #reals > 0 then
-        Say(("Loot %s: %s %s a Tarnished Undermine Real on it!"):format(boss, table.concat(reals, ", "),
-            #reals == 1 and "still has" or "still have"), 1, 0.82, 0)
+        Say(("Loot %s: %s %s to loot the Tarnished Undermine Real!"):format(boss, table.concat(reals, ", "),
+            #reals == 1 and "still needs" or "still need"), 1, 0.82, 0)
     end
     local had = {}
     for key in pairs(hadReal[boss] or {}) do had[#had + 1] = Who(key) end

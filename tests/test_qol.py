@@ -1805,7 +1805,7 @@ run(A, amod, r"""function(m)
   m.BossLootRemind("Gallywix")
   local real, plain, quest = false, false, false
   for _, p in ipairs(PRINTS) do
-    if p:find("Tarnished Undermine Real on it!", 1, true) and not p:find("Bob", 1, true) then real = true end
+    if p:find("to loot the Tarnished Undermine Real!", 1, true) and not p:find("Bob", 1, true) then real = true end
     if p:find("Bob has not looted it yet", 1, true) then plain = true end
     if p:find("still has a quest item on it!", 1, true) and not p:find("Bob", 1, true) then quest = true end
   end
@@ -1897,9 +1897,9 @@ run(A, amod, r"""function(m)
   local BG = "Creature-0-1-2-3-9016-0002"
   B.mine["Bael'Gar"] = nil
   CanLootUnit = function(g) return g == BG end
+  SENT = {}   -- (a Real boss is reported right at the kill, corpse or not)
   EVENTS.ENCOUNTER_START(235, "Bael'Gar")
   EVENTS.ENCOUNTER_END(235, "Bael'Gar", 1, 5, 1)
-  SENT = {}
   B.OnGuids("Main-Realm", nil, "Bael'Gar:" .. BG)
   RunTimers()
   local got = false for _, x in ipairs(SENT) do if x == "QBLK:Bael'Gar:1:R" then got = true end end
@@ -1921,6 +1921,27 @@ run(A, amod, r"""function(m)
   m.M.db.blShow = "LEADER"
   IsInInstance = inst
   RunTimers()
+  -- a Real boss whose corpse nobody learned (fast loot emptied the window): counted anyway
+  m.M.db.bossLoot = true
+  m.M.db.blDaily = nil
+  IsInInstance = function() return true, "party" end
+  CanLootUnit = function() return false end
+  B.mine["Lord Incendius"] = nil
+  SENT = {}
+  EVENTS.ENCOUNTER_END(232, "Lord Incendius", 1, 5, 1)     -- (no start seen: a reload during the fight)
+  RunTimers()
+  local owe = false
+  for _, x in ipairs(SENT) do if x == "QBLK:Lord Incendius:1:R" then owe = true end end
+  assert(owe, "Real owed without a corpse: " .. table.concat(SENT, " / "))
+  m.BossLootCurrency(nil, 3469, 12, 1)
+  RunTimers()
+  m.BossLootCheck()
+  assert(SENT[#SENT] == "QBLK:Lord Incendius:0:D", "Real looted: " .. tostring(SENT[#SENT]))
+  assert(m.M.db.blTrace and #m.M.db.blTrace > 0, "no trace")
+  m.M.db.blDaily = nil
+  B.mine["Lord Incendius"] = nil
+  m.M.db.bossLoot = false
+  IsInInstance = inst
   return "boss loot: corpse shared with the team"
 end""")
 
