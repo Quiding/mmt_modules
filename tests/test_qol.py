@@ -1676,5 +1676,12 @@ run(A, amod, r"""function(m)
   m.RxpPartyOff()
   assert(frame.shown == true, "off: RestedXP's own window again")
   m.M.db.rxPartyStrip = true
-  return "RestedXP party steps: strip members, window hidden, back when off"
+  -- RestedXP's new guide window (the old RXPFrame stays hidden at the screen's left edge)
+  local v2win = CreateFrame()
+  RXP.v2.GetGuideWindowAnchorFrame = function() return v2win end
+  assert(m.RxpGuideFrame() == v2win, "the new guide window first")
+  RXP.v2.GetGuideWindowAnchorFrame = function() return nil end
+  assert(m.RxpGuideFrame() == RXP.RXPFrame, "the old one without it")
+  RXP.v2.GetGuideWindowAnchorFrame = nil
+  return "RestedXP party steps: strip members, window hidden, kept beside the guide window, back when off"
 end""")

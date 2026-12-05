@@ -29,6 +29,19 @@ local function On()
     return mod.RxpFeature and mod.Active(mod.RxpFeature) and M.db.rxPartyStrip ~= false and RXP() ~= nil
 end
 
+-- the guide window on screen: RestedXP's new one (RXPV2GuideWindow) when it is on,
+-- else the old RXPFrame (the new look leaves that one hidden at the screen's left edge)
+local function Guide()
+    local a = RXP()
+    if not a then return nil end
+    if type(a.v2.GetGuideWindowAnchorFrame) == "function" then
+        local ok, f = pcall(a.v2.GetGuideWindowAnchorFrame, a.v2)
+        if ok and f then return f end
+    end
+    return a.RXPFrame or rawget(_G, "RXPFrame")
+end
+mod.RxpGuideFrame = Guide
+
 local function PartyWidget()
     local a = RXP()
     return a and a.v2.state.activePartyStepFrame
@@ -71,12 +84,28 @@ local function Ours(frame)
 end
 local function Anchor(frame)
     if anchoring then return end
-    local a = RXP()
-    local guide = a and (a.RXPFrame or rawget(_G, "RXPFrame"))
+    local guide = Guide()
     if not guide then return end
     anchoring = true
     frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", guide, "TOPRIGHT", 4, 0)
+    if strip and strip:IsShown() and strip.mode == "left" then
+        frame:SetPoint("TOPRIGHT", strip, "TOPLEFT", -4, 0)
+        anchoring = false
+        return
+    elseif strip and strip:IsShown() and strip.mode == "right" then
+        frame:SetPoint("TOPLEFT", strip, "TOPRIGHT", 4, 0)
+        anchoring = false
+        return
+    end
+    -- beside the guide window, on the side with room (it is often at the screen's right edge)
+    local right = (guide.GetRight and guide:GetRight() or 0) * (guide.GetEffectiveScale and guide:GetEffectiveScale() or 1)
+    local width = (frame.GetWidth and frame:GetWidth() or 265) * (frame.GetEffectiveScale and frame:GetEffectiveScale() or 1)
+    local screen = (UIParent and UIParent.GetWidth and UIParent:GetWidth() or 0) * (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1)
+    if screen > 0 and right + width + 4 > screen then
+        frame:SetPoint("TOPRIGHT", guide, "TOPLEFT", -4, 0)
+    else
+        frame:SetPoint("TOPLEFT", guide, "TOPRIGHT", 4, 0)
+    end
     anchoring = false
 end
 
@@ -117,6 +146,7 @@ mod.RxpPartyShow, mod.RxpPartyHide = ShowPopup, HidePopup
 ---------------------------------------------------------------------------
 -- The strip
 ---------------------------------------------------------------------------
+local COLUMN_W = 110
 local GREEN, YELLOW, GREY = "|cff60e060", "|cffffd040", "|cff9a9a9a"
 
 local function Tab(i)
@@ -181,32 +211,53 @@ function mod.RxpPartyRefresh()
     end
     Watch(w)
     if w and w.frame and w.frame:IsShown() and not showing then w.frame:Hide() end
-    local guide = a.RXPFrame or rawget(_G, "RXPFrame")
+    local guide = Guide()
     if not guide then return end
     if not strip then
         strip = CreateFrame("Frame", "MMTQoLRxpPartyStrip", guide)
         strip:SetHeight(18)
         strip:SetScript("OnUpdate", WatchMouse)
     end
-    strip:ClearAllPoints()
-    local below = not (a.settings and a.settings.profile and a.settings.profile.anchorOrientation == "bottom")
-    if below then
-        strip:SetPoint("TOPLEFT", guide, "BOTTOMLEFT", 2, -1)
-        strip:SetPoint("TOPRIGHT", guide, "BOTTOMRIGHT", -2, -1)
-    else
-        strip:SetPoint("BOTTOMLEFT", guide, "TOPLEFT", 2, 1)
-        strip:SetPoint("BOTTOMRIGHT", guide, "TOPRIGHT", -2, 1)
-    end
+    -- (RestedXP may make its new guide window after us, or switch looks)
+    if strip.GetParent and strip:GetParent() ~= guide then strip:SetParent(guide) end
     local list, mine = Members(), MyIndex()
     local n = #list
+    -- a row below the guide window when there is room (and RestedXP's active steps aren't
+    -- there); else a column on its outer side (left when the window is on the screen's right half)
+    strip:ClearAllPoints()
+    local stepsBelow = a.settings and a.settings.profile and a.settings.profile.anchorOrientation == "bottom"
+    local bottom = guide.GetBottom and guide:GetBottom() or 100
+    local screenW = UIParent and UIParent.GetWidth and UIParent:GetWidth() or 0
+    local centre = ((guide.GetLeft and guide:GetLeft() or 0) + (guide.GetRight and guide:GetRight() or 0)) / 2
+    local gs, us = guide.GetEffectiveScale and guide:GetEffectiveScale() or 1, UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+    if not stepsBelow and bottom > 24 then
+        strip.mode = "row"
+        strip:SetPoint("TOPLEFT", guide, "BOTTOMLEFT", 2, -1)
+        strip:SetPoint("TOPRIGHT", guide, "BOTTOMRIGHT", -2, -1)
+        strip:SetHeight(18)
+    else
+        strip.mode = (screenW > 0 and centre * gs > screenW * us / 2) and "left" or "right"
+        if strip.mode == "left" then
+            strip:SetPoint("TOPRIGHT", guide, "TOPLEFT", -2, 0)
+        else
+            strip:SetPoint("TOPLEFT", guide, "TOPRIGHT", 2, 0)
+        end
+        strip:SetWidth(COLUMN_W)
+        strip:SetHeight(math.max(18, n * 20 - 2))
+    end
     local width = (guide:GetWidth() or 240) - 4
     local each = n > 0 and (width - (n - 1) * 2) / n or width
     for i, m in ipairs(list) do
         local t = Tab(i)
         t.member = m.name
         t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * (each + 2), 0)
-        t:SetWidth(math.max(20, each))
+        if strip.mode == "row" then
+            t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * (each + 2), 0)
+            t:SetWidth(math.max(20, each))
+        else
+            t:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -(i - 1) * 20)
+            t:SetWidth(COLUMN_W)
+        end
         local col = (not m.index or not mine) and GREY or (m.index == mine and GREEN or YELLOW)
         t.text:SetText(m.index and ("%s %s%d|r"):format(m.name, col, m.index) or m.name)
         t.pin:SetShown(pinned and showing == m.name)
