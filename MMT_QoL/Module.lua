@@ -133,6 +133,7 @@ local M = MMT.NewModule({
         blFirst = 15,              -- first reminder this many seconds after the kill
         blRepeat = 30,             -- then again every ... s (0 = once)
         blShow = "LEADER",         -- show the reminders: LEADER (FTL leader) | ALL | OFF
+        blWindow = true,           -- the loot window (BossLootWindow.lua)
         blRaid = true,             -- raid warning text
         blSound = true,            -- raid warning sound
         -- profile with other names (NameSwap.lua)

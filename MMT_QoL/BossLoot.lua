@@ -164,7 +164,19 @@ local function Daily()
     return mine
 end
 
-local function DailyDone(enc) return enc and Daily()[enc] ~= nil or false end
+-- Nova Instance Tracker's record of it (kept since long before ours): bossKills[encounter].looted[3469]
+local function NitLooted(enc)
+    local nit = rawget(_G, "NIT")
+    if type(nit) ~= "table" or type(nit.data) ~= "table" or type(nit.data.myChars) ~= "table" then return false end
+    local ok, me = pcall(nit.UnitName, "player")
+    local char = ok and me and nit.data.myChars[me]
+    local kill = type(char) == "table" and type(char.bossKills) == "table" and char.bossKills[enc]
+    if type(kill) ~= "table" or type(kill.looted) ~= "table" then return false end
+    if not (kill.looted[REAL_CURRENCY] or kill.looted[REAL_ITEM]) then return false end
+    return type(kill.resetTime) == "number" and kill.resetTime > ServerNow()
+end
+
+local function DailyDone(enc) return enc and (Daily()[enc] ~= nil or NitLooted(enc)) or false end
 mod.BossLootDailyDone = DailyDone
 
 local function MarkDaily(enc)
@@ -182,7 +194,10 @@ local function Capped()
 end
 
 -- a Real boss whose Real I haven't had today (and not at the cap)
+-- (Reals drop from level 45 on, as Nova Instance Tracker has it)
 local function ExpectReal(rec)
+    local level = Safe(UnitLevel, "player")
+    if type(level) == "number" and not MMT.IsSecret(level) and level > 0 and level < 45 then return false end
     return rec.enc and REAL_BOSSES[rec.enc] and not rec.gotReal and not DailyDone(rec.enc) and not Capped() or false
 end
 
@@ -518,6 +533,7 @@ local function Remind(boss)
         Say(("Loot %s: %s %s not looted it yet."):format(boss, table.concat(names, ", "), #names == 1 and "has" or "have"), 1, 0.63, 0.13)
     end
     k.said = true
+    if mod.BossLootWindow then pcall(mod.BossLootWindow.Flash, boss) end
 end
 mod.BossLootRemind = Remind
 
@@ -562,6 +578,7 @@ OnReport = function(key, _, body)
         k.done = true
         if k.said and ShowsHere() then Say(("Everyone has looted %s."):format(boss), 0.4, 1, 0.4) end
     end
+    if mod.BossLootWindow then pcall(mod.BossLootWindow.Update, boss, k, hadReal[boss]) end   -- (BossLootWindow.lua)
 end
 
 F = mod.Feature({
@@ -594,6 +611,8 @@ F = mod.Feature({
             { value = 30, text = "30 seconds" }, { value = 60, text = "1 minute" } }, "blRepeat")
         ui.Cycle("Show the reminder", { { value = "LEADER", text = "Only on the FTL leader" },
             { value = "ALL", text = "On every character" }, { value = "OFF", text = "Not on this character" } }, "blShow")
+        ui.Check("Loot window", "blWindow", "A small window with the team after a kill: a green tick for each one who has looted the boss, a red cross (with the Real or quest item) for each one with loot left. It follows the team live, flashes with each reminder and closes itself once everyone has looted. Drag it to move it.")
+        ui.Button("Show a sample loot window", function() if mod.BossLootWindow then mod.BossLootWindow.Sample() end end, "To see it and drag it where you want it.")
         ui.Check("Raid warning text", "blRaid", "The reminder in the middle of the screen, like a raid warning.")
         ui.Check("Sound", "blSound", "The raid warning sound with each reminder.")
         ui.Check("Quest items on other mobs too", "blMobs", "After someone loots a mob, everyone with this part on who needs a quest item it drops checks whether the corpse still has loot for them - the reminder names them with the item. Which mob drops what: the looter's own loot window, a list learned from the team's loot windows, and Questie when it is loaded.")

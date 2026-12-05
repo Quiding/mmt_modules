@@ -31,7 +31,9 @@ function MMT.SendLong(msg) SENT[#SENT + 1] = msg end
 function MMT.RegisterLootSkip(sk) LOOTSKIP = sk end
 -- frames: every method does nothing, Create* gives another such object (Transfers.lua's bars)
 local function Obj()
-  return setmetatable({}, { __index = function(_, k)
+  local shown   -- (Show / Hide / IsShown remember; nil until one is called)
+  local o = { Show = function() shown = true end, Hide = function() shown = false end, IsShown = function() return shown end }
+  return setmetatable(o, { __index = function(_, k)
     if type(k) == "string" and k:find("^Create") then return function() return Obj() end end
     if k == "GetPoint" then return function() return nil end end
     return function() end
@@ -1942,6 +1944,51 @@ run(A, amod, r"""function(m)
   B.mine["Lord Incendius"] = nil
   m.M.db.bossLoot = false
   IsInInstance = inst
+  -- a Real Nova Instance Tracker saw me loot today counts as done; under level 45 no Real is owed
+  m.M.db.bossLoot = true
+  m.M.db.blDaily = nil
+  IsInInstance = function() return true, "party" end
+  CanLootUnit = function() return false end
+  NIT = { UnitName = function() return "Me" end, data = { myChars = { Me = { bossKills = {
+    [236] = { looted = { [3469] = true }, resetTime = GetServerTime() + 3600 } } } } } }
+  assert(m.BossLootDailyDone(236), "NIT's Real not seen")
+  B.mine["General Angerforge"] = nil
+  SENT = {}
+  EVENTS.ENCOUNTER_END(236, "General Angerforge", 1, 5, 1)
+  RunTimers()
+  assert(SENT[#SENT] == "QBLK:General Angerforge:0:D", "NIT done: " .. table.concat(SENT, " / "))
+  B.mine["General Angerforge"] = nil
+  NIT = nil
+  local lvl = UnitLevel
+  UnitLevel = function() return 40 end
+  B.mine["Lord Incendius"] = nil
+  SENT = {}
+  EVENTS.ENCOUNTER_END(232, "Lord Incendius", 1, 5, 1)
+  RunTimers()
+  for _, x in ipairs(SENT) do assert(not x:find("^QBLK"), "level 40 owes a Real: " .. x) end
+  UnitLevel = lvl
+  B.mine["Lord Incendius"] = nil
+  m.M.db.bossLoot = false
+  IsInInstance = inst
+  -- the loot window: a row per team member, loot left first; it closes once all have looted
+  m.M.db.bossLoot = true
+  local show = m.M.db.blShow
+  m.M.db.blShow = "ALL"
+  local LW = m.BossLootWindow
+  B.OnReport("Alt-Realm", nil, "Onyxia:1:RQ")
+  B.OnReport("Main-Realm", nil, "Onyxia:0")
+  assert(LW.Shown() == "Onyxia", "window not shown: " .. tostring(LW.Shown()))
+  local es = LW.Entries(B.kills["Onyxia"], nil)
+  assert(#es == 2 and es[1].key == "Alt-Realm" and es[1].left and es[1].real and es[1].quest, "entries")
+  assert(es[2].key == "Main-Realm" and not es[2].left, "looted entry")
+  B.OnReport("Alt-Realm", nil, "Onyxia:0")
+  assert(B.kills["Onyxia"].done, "not done")
+  LW.Hide()
+  LW.Sample()
+  assert(LW.Shown() == "Sample boss", "sample")
+  LW.Hide()
+  m.M.db.blShow = show
+  m.M.db.bossLoot = false
   return "boss loot: corpse shared with the team"
 end""")
 
