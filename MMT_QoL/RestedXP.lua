@@ -603,6 +603,7 @@ F = mod.Feature({
     tags = rxTags,
     OnEnable = function()
         Hook()
+        mod.RxpPartyHook()
         if not ticker and C_Timer and C_Timer.NewTicker then
             local n = 0
             ticker = C_Timer.NewTicker(1, function()
@@ -617,6 +618,7 @@ F = mod.Feature({
     OnDisable = function()
         if ticker then ticker:Cancel(); ticker = nil end
         if held then Release("switched off") end
+        mod.RxpPartyOff()
     end,
     Page = function(ui)
         ui.Check("Wait for the party before the next step", "rxWait", "RestedXP goes to its next step only when every team member in your group on the same guide has done the step too.")
@@ -630,6 +632,8 @@ F = mod.Feature({
         ui.Cycle("Stop waiting after", { { value = 0, text = "Never" }, { value = 2, text = "2 minutes" },
             { value = 5, text = "5 minutes" }, { value = 10, text = "10 minutes" } }, "rxTimeout")
         ui.Button("Go on now", function() F.commands.go() end, "Lets the step and objectives you're waiting on go now (/mmtqol rxp go).")
+        ui.Check("Party steps in the guide window", "rxPartyStrip", "RestedXP's Active Party Steps window stays hidden: a slim row of the party's names hangs on the guide window, each with the step they are on (green: yours, yellow: another). Hover a name for their steps beside the guide window; click to keep it open. Off: RestedXP's own window. Needs RestedXP's \"Active Party Steps\" on.",
+            function(v) if v then mod.RxpPartyHook() mod.RxpPartyRefresh() else mod.RxpPartyOff() end end)
         ui.Button("Send my RestedXP layout to the team", function()
             local ok, text = mod.SendRxpLayout(M.db.rxLayoutAll)
             MMT.Print("Quality of life: %s", tostring(text))
@@ -651,6 +655,8 @@ F = mod.Feature({
         end
     end,
 })
+
+mod.RxpFeature = F
 
 -- settings page refresh: the Quest Tracker note
 function F.Refresh()

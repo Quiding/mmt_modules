@@ -43,8 +43,11 @@ local function FeatureColumn(page, f, x, status)
                     if not v and f.OnDisable then f.OnDisable() end
                 end, f.tip)
             local ui = { status = status, col = col }
-            function ui.Check(text, key, tip)
-                return Gate(col:Check(text, function() return M.db[key] end, Set(key), tip))
+            -- after(v) (optional): runs once the value is set
+            function ui.Check(text, key, tip, after)
+                local set = Set(key)
+                return Gate(col:Check(text, function() return M.db[key] end,
+                    function(v) set(v) if after and mod.Active(f) then after(v) end end, tip))
             end
             function ui.Cycle(text, choices, key)
                 return Gate(col:Cycle(text, choices, function() return M.db[key] end, Set(key)))

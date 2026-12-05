@@ -1629,3 +1629,37 @@ run(B, bmod, r"""function(m)
   assert(RXP.settings.profile.theme == "DarkMode", "options not applied")
   return "Bob: options applied too"
 end""")
+
+# RestedXP's Active Party Steps as a name strip on the guide window (RestedXPParty.lua)
+run(A, amod, r"""function(m)
+  local frame = { shown = true, hooks = {} }
+  function frame:HookScript(ev, fn) self.hooks[ev] = fn end
+  function frame:Show() self.shown = true if self.hooks.OnShow then self.hooks.OnShow(self) end end
+  function frame:Hide() self.shown = false end
+  function frame:IsShown() return self.shown end
+  function frame:ClearAllPoints() end
+  function frame:SetPoint() end
+  function frame:IsMouseOver() return false end
+  local widget = { frame = frame, SetActiveTab = function(w, p) w.tab = p end }
+  RXP.RXPFrame = CreateFrame()
+  RXP.GetGuideProgress = function() return 61 end
+  RXP.SetStep = RXP.SetStep or function() end
+  RXP.v2 = { state = { activePartyStepFrame = widget, player = {
+      Bertouz = { pendingActivePartySteps = { { index = 55 } } },
+      Celashan = { pendingActivePartySteps = { { index = 61 } } } } },
+    GetActivePartyPlayers = function() return { "Bertouz", "Celashan" } end,
+    RefreshActivePartyTabs = function() frame:Show() end }
+  m.M.db.rxp = true
+  assert(m.M.db.rxPartyStrip == true, "strip on by default")
+  local list = m.RxpPartyMembers()
+  assert(#list == 2 and list[1].name == "Bertouz" and list[1].index == 55 and list[2].index == 61, "members")
+  m.RxpPartyHook()
+  assert(frame.shown == false, "RestedXP's window should be hidden")
+  RXP.v2.RefreshActivePartyTabs(RXP.v2)
+  assert(frame.shown == false, "RestedXP showing it again should be undone")
+  m.M.db.rxPartyStrip = false
+  m.RxpPartyOff()
+  assert(frame.shown == true, "off: RestedXP's own window again")
+  m.M.db.rxPartyStrip = true
+  return "RestedXP party steps: strip members, window hidden, back when off"
+end""")

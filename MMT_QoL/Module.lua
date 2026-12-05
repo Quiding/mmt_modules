@@ -19,7 +19,7 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "1.9.5"
+mod.VERSION = "1.9.6"
 
 local M = MMT.NewModule({
     name = "QoL",
@@ -126,6 +126,7 @@ local M = MMT.NewModule({
         rxTimeout = 0,             -- go on anyway after (minutes, 0 = never)
         rxLayoutAll = false,       -- "Send my RestedXP layout": all other RestedXP options too
         rxLayoutFrom = "TEAM",     -- who may send me a RestedXP layout: TEAM | LEADER
+        rxPartyStrip = true,       -- RestedXP's Active Party Steps as a name strip on the guide window (RestedXPParty.lua)
         -- profile with other names (NameSwap.lua)
         nx = false,                 -- the window (/mmtqol names)
         nxSwitch = true,           -- "Make a profile" switches this character to it
