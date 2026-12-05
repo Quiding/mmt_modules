@@ -2009,6 +2009,16 @@ run(A, amod, r"""function(m)
   LW.Hide()
   m.M.db.blShow = show
   m.M.db.bossLoot = false
+  -- MMT Loot Distribution 1.8+ has the reminder itself: this part steps aside
+  m.M.db.bossLoot = true
+  C_AddOns.GetAddOnMetadata = function(n, f) return n == "MMT_LootDistribution" and f == "Version" and LD_VERSION or nil end
+  LOADED.MMT_LootDistribution, LD_VERSION = true, "1.7.5"
+  assert(m.Active(m.BossLootF), "1.7.5 has no reminder: ours stays on")
+  LD_VERSION = "1.8.0"
+  assert(not m.Active(m.BossLootF), "1.8.0 has it: ours steps aside")
+  LOADED.MMT_LootDistribution, C_AddOns.GetAddOnMetadata = nil, nil
+  assert(m.Active(m.BossLootF), "without the module ours is on")
+  m.M.db.bossLoot = false
   return "boss loot: corpse shared with the team"
 end""")
 

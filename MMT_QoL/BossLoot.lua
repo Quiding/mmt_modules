@@ -585,14 +585,29 @@ OnReport = function(key, _, body)
     if mod.BossLootWindow then pcall(mod.BossLootWindow.Update, boss, k, hadReal[boss]) end   -- (BossLootWindow.lua)
 end
 
+-- MMT Loot Distribution 1.8 and newer has this reminder itself: this part steps aside
+local function InLootDistribution()
+    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    if type(isLoaded) ~= "function" or type(meta) ~= "function" then return false end
+    local ok, loaded = pcall(isLoaded, "MMT_LootDistribution")
+    if not ok or not loaded then return false end
+    local ok2, v = pcall(meta, "MMT_LootDistribution", "Version")
+    local major, minor = tostring(ok2 and v or ""):match("^(%d+)%.(%d+)")
+    major, minor = tonumber(major), tonumber(minor)
+    return major ~= nil and (major > 1 or major == 1 and minor >= 8)
+end
+mod.BossLootInLootDistribution = InLootDistribution
+
 F = mod.Feature({
-    key = "bossLoot", icon = "INV_Misc_Bag_10_Black", slash = "bossloot", title = "Boss loot reminder", tabText = "Boss loot",
+    key = "bossLoot", yield = InLootDistribution, icon = "INV_Misc_Bag_10_Black", slash = "bossloot", title = "Boss loot reminder", tabText = "Boss loot",
     checkText = "Remind me until the whole team has looted a boss",
     tip = "After a dungeon or raid boss dies, the FTL leader (or everyone, see below) is told who of the team still has loot on its corpse - again every so often until all of them have looted it.",
     notes = {
         "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse - and the team tells it, so one that never targeted the boss counts too; when the game hides the boss, the first loot window opened after the kill tells which corpse it is), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
         "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
         "A Tarnished Undermine Real or a quest item left on the boss is named on its own (seen in each character's own loot window, also with personal loot). Bosses that give a daily Real count it before the loot is opened; who already had it today is listed once.",
+        "With MMT Loot Distribution 1.8 or newer loaded this part does nothing: the module has the same reminder (its Boss Loot tab).",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
     },
     tags = { QBLK = OnReport, QBLG = OnGuids,
