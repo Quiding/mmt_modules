@@ -1906,7 +1906,7 @@ run(A, amod, r"""function(m)
   RunTimers()
   local got = false for _, x in ipairs(SENT) do if x == "QBLK:Bael'Gar:1:R" then got = true end end
   assert(got, "Real expected: " .. table.concat(SENT, " / ") .. " enc=" .. tostring(B.mine["Bael'Gar"] and B.mine["Bael'Gar"].enc))
-  m.BossLootCurrency(nil, 3469, 11, 1)
+  EVENTS.CURRENCY_DISPLAY_UPDATE(3469, 11, 1)   -- (as MMT hands it over: no event name)
   RunTimers()
   assert(m.BossLootDailyDone(235), "daily not marked")
   assert(SENT[#SENT] == "QBLK:Bael'Gar:1:D", "after the Real: " .. tostring(SENT[#SENT]))
@@ -1935,7 +1935,7 @@ run(A, amod, r"""function(m)
   local owe = false
   for _, x in ipairs(SENT) do if x == "QBLK:Lord Incendius:1:R" then owe = true end end
   assert(owe, "Real owed without a corpse: " .. table.concat(SENT, " / "))
-  m.BossLootCurrency(nil, 3469, 12, 1)
+  EVENTS.CURRENCY_DISPLAY_UPDATE(3469, 12, 1)   -- (as MMT hands it over: no event name)
   RunTimers()
   m.BossLootCheck()
   assert(SENT[#SENT] == "QBLK:Lord Incendius:0:D", "Real looted: " .. tostring(SENT[#SENT]))
@@ -1968,6 +1968,26 @@ run(A, amod, r"""function(m)
   for _, x in ipairs(SENT) do assert(not x:find("^QBLK"), "level 40 owes a Real: " .. x) end
   UnitLevel = lvl
   B.mine["Lord Incendius"] = nil
+  m.M.db.bossLoot = false
+  IsInInstance = inst
+  -- looted stays looted: items left on the corpse turn free for all later
+  m.M.db.bossLoot = true
+  IsInInstance = function() return true, "party" end
+  local GC = "Creature-0-1-2-3-8983-0009"
+  local can = true
+  CanLootUnit = function(g) return g == GC and can end
+  B.mine["Golem Lord Argelmach"] = nil
+  B.OnGuids("Main-Realm", nil, "Golem Lord Argelmach:" .. GC)
+  RunTimers()
+  can = false
+  SENT = {}
+  m.BossLootCheck()
+  assert(SENT[#SENT] and SENT[#SENT]:find("^QBLK:Golem Lord Argelmach:0"), "looted: " .. table.concat(SENT, " / "))
+  can = true
+  SENT = {}
+  m.BossLootCheck()
+  for _, x in ipairs(SENT) do assert(not x:find(":1"), "free for all counted as not looted: " .. x) end
+  B.mine["Golem Lord Argelmach"] = nil
   m.M.db.bossLoot = false
   IsInInstance = inst
   -- the loot window: a row per team member, loot left first; it closes once all have looted

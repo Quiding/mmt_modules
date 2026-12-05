@@ -237,6 +237,9 @@ local OnReport   -- (below)
 
 local function SendState(boss, rec)
     local left = LootLeft(rec)
+    -- once the game said I have nothing left on it, it stays so: items nobody took become
+    -- free for all a few minutes later and would show the whole team as not looted again
+    if left == false then rec.looted = true elseif left and rec.looted then left = false end
     -- no corpse known (the game hid the boss, the loot window was emptied at once): a Real boss
     -- still owes me today's Real until I get it (as Nova Instance Tracker counts it)
     if left == nil and rec.enc and REAL_BOSSES[rec.enc] then left = ExpectReal(rec) end
@@ -441,7 +444,8 @@ M:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function() for i = 1, 5 do Remember("boss
 M:On("PLAYER_TARGET_CHANGED", function() Remember("target") end)
 M:On("UPDATE_MOUSEOVER_UNIT", function() Remember("mouseover") end)
 -- a Real for me: today's from the boss I looted (or the latest Real boss)
-local function OnCurrency(_, currencyType, _, change)
+-- (MMT's handlers get the event's arguments without its name: currencyType, quantity, quantityChange)
+local function OnCurrency(currencyType, _, change)
     if currencyType ~= REAL_CURRENCY or MMT.IsSecret(currencyType) then return end
     if type(change) == "number" and not MMT.IsSecret(change) and change <= 0 then return end
     local rec = lastLoot and GetTime() - lastLootAt < 60 and lastLoot or nil
