@@ -43,6 +43,8 @@ end
 local encounter = nil        -- { name, guids = { [guid] = name } } while a fight runs
 local mine = {}              -- [boss name] = { guids = {...}, left = bool|nil, flags = "R"|"Q"|"RQ"|"", at = GetTime(), sentLeft, sentFlags }
 local REAL = "undermine real"   -- (in the item's name: "Tarnished Undermine Real")
+local REAL_CURRENCY = 3469       -- on Forever the Real is a currency (as Nova Instance Tracker has it)
+local REAL_ITEM = 226404         -- (the item, elsewhere)
 
 local function InInstance()
     if not IsInInstance then return false end
@@ -98,9 +100,13 @@ local function Slot(i)
     local link = Safe(GetLootSlotLink, i)
     local name = type(link) == "string" and link:match("%[(.-)%]") or nil
     local quest = false
+    if type(link) == "string" and (link:find("currency:" .. REAL_CURRENCY .. "[^%d]") or link:find("item:" .. REAL_ITEM .. "[^%d]")) then
+        name = "Tarnished Undermine Real"
+    end
     if GetLootSlotInfo then
-        local ok, _, n, _, _, _, _, isQuest, questID = pcall(GetLootSlotInfo, i)
+        local ok, _, n, _, cur, _, _, isQuest, questID = pcall(GetLootSlotInfo, i)
         if ok then
+            if cur == REAL_CURRENCY and not MMT.IsSecret(cur) then name = "Tarnished Undermine Real" end
             if not name and type(n) == "string" and not MMT.IsSecret(n) then name = n end
             quest = (isQuest == true and not MMT.IsSecret(isQuest)) or (type(questID) == "number" and questID > 0 and not MMT.IsSecret(questID))
         end

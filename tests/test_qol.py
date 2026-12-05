@@ -1776,7 +1776,7 @@ run(A, amod, r"""function(m)
   C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
   local function RunTimers() local n = 0 while #timers > 0 and n < 50 do n = n + 1 table.remove(timers, 1)() end end
   local G = "Creature-0-1-2-3-9999-0001"
-  local SLOTS = { "|cffffffff|Hitem:1:::|h[Linen Cloth]|h|r", "|cff0070dd|Hitem:2:::|h[Tarnished Undermine Real]|h|r", "|cffffffff|Hitem:3:::|h[Head of the Trade Prince]|h|r" }
+  local SLOTS = { "|cffffffff|Hitem:1:::|h[Linen Cloth]|h|r", "|cff0070dd|Hcurrency:3469:1|h[Angelaufener Real aus Undermine]|h|r", "|cffffffff|Hitem:3:::|h[Head of the Trade Prince]|h|r" }
   IsInInstance = function() return true, "raid" end
   UnitGUID = function(u) if u == "target" then return G end end
   local realName = UnitName
