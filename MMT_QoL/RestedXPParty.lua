@@ -62,13 +62,35 @@ mod.RxpPartyMembers = Members
 ---------------------------------------------------------------------------
 -- RestedXP's own window: hidden unless we show it
 ---------------------------------------------------------------------------
+-- while we show it, it stays beside the guide window: RestedXP puts it back at its
+-- saved place (ApplyStatus, LoadFramePosition) and its tabs drag it - both undone
+local anchoring = false
+local function Ours(frame)
+    local w = PartyWidget()
+    return On() and showing ~= nil and w ~= nil and w.frame == frame
+end
+local function Anchor(frame)
+    if anchoring then return end
+    local a = RXP()
+    local guide = a and (a.RXPFrame or rawget(_G, "RXPFrame"))
+    if not guide then return end
+    anchoring = true
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", guide, "TOPRIGHT", 4, 0)
+    anchoring = false
+end
+
 local function Watch(widget)
     local f = widget and widget.frame
     if not f or hookedFrames[f] then return end
     hookedFrames[f] = true
     f:HookScript("OnShow", function(self)
-        if On() and not (showing and PartyWidget() and PartyWidget().frame == self) then self:Hide() end
+        if not On() then return end
+        if Ours(self) then Anchor(self) else self:Hide() end
     end)
+    hooksecurefunc(f, "SetPoint", function(self) if Ours(self) then Anchor(self) end end)
+    hooksecurefunc(f, "StartMoving", function(self) if Ours(self) then self:StopMovingOrSizing() Anchor(self) end end)
+    hooksecurefunc(f, "StopMovingOrSizing", function(self) if Ours(self) then Anchor(self) end end)
 end
 
 local function HidePopup()
@@ -85,12 +107,12 @@ local function ShowPopup(name)
     showing = name
     pcall(w.SetActiveTab, w, name)
     a.v2.state.activePartyPlayer = name
-    local guide = a.RXPFrame or rawget(_G, "RXPFrame")
-    w.frame:ClearAllPoints()
-    if guide then w.frame:SetPoint("TOPLEFT", guide, "TOPRIGHT", 4, 0) end
+    Anchor(w.frame)
     w.frame:Show()
     if w.RefreshActiveContent then pcall(w.RefreshActiveContent, w) end
 end
+
+mod.RxpPartyShow, mod.RxpPartyHide = ShowPopup, HidePopup
 
 ---------------------------------------------------------------------------
 -- The strip

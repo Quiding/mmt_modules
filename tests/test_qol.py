@@ -1637,8 +1637,10 @@ run(A, amod, r"""function(m)
   function frame:Show() self.shown = true if self.hooks.OnShow then self.hooks.OnShow(self) end end
   function frame:Hide() self.shown = false end
   function frame:IsShown() return self.shown end
-  function frame:ClearAllPoints() end
-  function frame:SetPoint() end
+  function frame:ClearAllPoints() self.point = nil end
+  function frame:SetPoint(p, rel) self.point = { p, rel } end
+  function frame:StartMoving() self.point = { "MOVED" } end
+  function frame:StopMovingOrSizing() end
   function frame:IsMouseOver() return false end
   local widget = { frame = frame, SetActiveTab = function(w, p) w.tab = p end }
   RXP.RXPFrame = CreateFrame()
@@ -1657,6 +1659,19 @@ run(A, amod, r"""function(m)
   assert(frame.shown == false, "RestedXP's window should be hidden")
   RXP.v2.RefreshActivePartyTabs(RXP.v2)
   assert(frame.shown == false, "RestedXP showing it again should be undone")
+  -- hover: beside the guide window, and it stays there
+  m.RxpPartyShow("Bertouz")
+  assert(frame.shown and widget.tab == "Bertouz", "hover shows Bertouz's tab")
+  local function beside() return frame.point and frame.point[1] == "TOPLEFT" and frame.point[2] == RXP.RXPFrame end
+  assert(beside(), "not beside the guide window")
+  frame:SetPoint("CENTER", UIParent)           -- RestedXP's ApplyStatus / saved place
+  assert(beside(), "RestedXP moved it away")
+  frame:StartMoving()                          -- its tabs drag it
+  assert(beside(), "dragged away")
+  m.RxpPartyHide()
+  assert(frame.shown == false, "hidden after hover")
+  frame:SetPoint("CENTER", UIParent)
+  assert(frame.point[1] == "CENTER", "not ours while hidden")
   m.M.db.rxPartyStrip = false
   m.RxpPartyOff()
   assert(frame.shown == true, "off: RestedXP's own window again")
