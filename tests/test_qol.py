@@ -1984,11 +1984,39 @@ run(A, amod, r"""function(m)
   EVENTS.LOOT_CLOSED()
   RunTimers()
   local shared = false
-  for _, x in ipairs(SENT) do if x == "QQLG:" .. L .. ":" then shared = true end end
+  for _, x in ipairs(SENT) do if x == "QQLG:" .. L .. "::" then shared = true end end
   assert(shared, "corpse not shared: " .. table.concat(SENT, " / "))
   for k, v in pairs(save) do _G[k] = v end
   C_Timer.After = after
   m.M.db.bossLoot = false
   m.M.db.blShow = "LEADER"
+  -- without Questie: the looter's quest items, then the learned list
+  m.M.db.bossLoot = true
+  QuestieLoader = nil
+  m.M.db.qlLearn = nil
+  fulfilled = false
+  m.QuestLootDirty()
+  assert(m.QuestLootWanted()["red bandana"] == "Red Bandana", "wanted from the quest log")
+  local G2 = "Creature-0-1-2-3-6000-0001"
+  LOOT = true
+  CanLootUnit = function(g) return LOOT end
+  SENT = {}
+  Q.OnCorpse("Main-Realm", nil, G2 .. ":Riverpaw Gnoll:5000=Red Bandana")
+  RunTimers()
+  assert(SENT[1] == "QQLK:" .. G2 .. ":1:Red Bandana:Riverpaw Gnoll", "looter's item: " .. tostring(SENT[1]) .. " watch=" .. tostring(Q.watch[G2]) .. " learned=" .. tostring(m.M.db.qlLearn and m.M.db.qlLearn[6000] and m.M.db.qlLearn[6000][5000]) .. " canloot=" .. tostring(CanLootUnit(G2)))
+  assert(m.M.db.qlLearn[6000][5000] == "Red Bandana", "not learned")
+  LOOT = false
+  m.QuestLootCheck()
+  -- the next one of that creature: the looter isn't on the quest (no items sent), the learned list knows
+  local G3 = "Creature-0-1-2-3-6000-0002"
+  LOOT = true
+  SENT = {}
+  Q.OnCorpse("Main-Realm", nil, G3 .. ":Riverpaw Gnoll:")
+  RunTimers()
+  assert(SENT[1] == "QQLK:" .. G3 .. ":1:Red Bandana:Riverpaw Gnoll", "learned: " .. tostring(SENT[1]))
+  LOOT = false
+  m.QuestLootCheck()
+  m.M.db.qlLearn = nil
+  m.M.db.bossLoot = false
   return "quest loot: corpse shared, needed item named, looted"
 end""")

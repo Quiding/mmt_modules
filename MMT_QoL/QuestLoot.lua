@@ -3,10 +3,14 @@
 --
 -- When a character has looted a creature (not a watched boss), it tells the team which
 -- corpse it was:
---   QQLG:<guid>:<name>
--- Each team member that still needs a quest item that creature drops (its own quest log,
--- and Questie's list of which creatures drop which item) asks the game whether that corpse
--- still has loot for it, and tells the team while the answer changes:
+--   QQLG:<guid>:<name>:<itemID>=<item>;...   (the quest items in the looter's own window)
+-- Which creature drops which quest item, from three sources (Questie isn't needed):
+--   - the quest items in the looter's window (when it is on the quest too: the first kill);
+--   - a list learned from every loot window of the team (saved, M.db.qlLearn[npc][item] = name);
+--   - Questie's drop list, when Questie is loaded.
+-- Each team member that still needs one of them (an unfinished item objective in its quest
+-- log) asks the game whether that corpse still has loot for it, and tells the team while the
+-- answer changes:
 --   QQLK:<guid>:<1|0>:<item>:<name>     1 = loot left for me on it, 0 = looted
 -- The reminder character names them once, a moment later, and once more if still not looted.
 --
@@ -20,7 +24,7 @@ local M = mod.M
 local CHECK_EVERY = 3        -- s: my corpse check while one has loot for me
 local KEEP = 120             -- s: a corpse is watched this long
 local FIRST, AGAIN = 3, 30   -- s: the reminder after the first report, and once more
-local qls = { shared = 0, got = 0, sent = 0, shown = 0, needs = 0, questie = false }
+local qls = { shared = 0, got = 0, sent = 0, shown = 0, needs = 0, learned = 0, questie = false }
 mod.qls = qls
 
 local function Safe(fn, ...)
@@ -52,7 +56,8 @@ local function DB()
     end
 end
 
-local need, dirty = {}, true
+local need, dirty = {}, true  -- [npc] = item name (by Questie)
+local wanted = {}            -- [item name, lower case] = item name: my unfinished item objectives
 
 local function GameObjectives(questID)
     if C_QuestLog and C_QuestLog.GetQuestObjectives then
@@ -100,21 +105,38 @@ local function AddQuest(db, questID, complete)
     end
 end
 
+-- my quest log's item objectives that aren't done ("Red Bandana: 2/10")
+local function AddWanted(questID)
+    for _, o in ipairs(GameObjectives(questID)) do
+        if type(o) == "table" and not o.finished and type(o.text) == "string" and not MMT.IsSecret(o.text)
+            and (o.type == "item" or o.type == nil) then
+            local name = o.text:match("^(.-):%s*%d+%s*/%s*%d+") or (o.type == "item" and o.text) or nil
+            if name and name ~= "" then wanted[name:lower()] = name end
+        end
+    end
+end
+
 local function Rebuild()
     dirty = false
     Wipe(need)
+    Wipe(wanted)
     local db = DB()
     qls.questie = db ~= nil
-    if not db then return end
+    local function Add(id, complete)
+        id = tonumber(id)
+        if not id or id <= 0 or complete == 1 or complete == true then return end
+        AddWanted(id)
+        if db then AddQuest(db, id, complete) end
+    end
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
         for i = 1, (Safe(C_QuestLog.GetNumQuestLogEntries) or 0) do
             local info = Safe(C_QuestLog.GetInfo, i)
-            if type(info) == "table" and not info.isHeader then AddQuest(db, info.questID, info.isComplete) end
+            if type(info) == "table" and not info.isHeader then Add(info.questID, info.isComplete) end
         end
     elseif GetNumQuestLogEntries and GetQuestLogTitle then
         for i = 1, (Safe(GetNumQuestLogEntries) or 0) do
             local ok, _, _, _, isHeader, _, complete, _, id = pcall(GetQuestLogTitle, i)
-            if ok and not isHeader then AddQuest(db, id, complete) end
+            if ok and not isHeader then Add(id, complete) end
         end
     end
     local n = 0
@@ -127,6 +149,19 @@ function mod.QuestLootNeed()
     return need
 end
 function mod.QuestLootDirty() dirty = true end
+function mod.QuestLootWanted() if dirty then Rebuild() end return wanted end
+
+-- learned: which creature dropped which quest item (any team member's loot window)
+local function Learn(npc, itemID, name)
+    if not (npc and itemID and type(name) == "string" and name ~= "") then return end
+    M.db.qlLearn = M.db.qlLearn or {}
+    local t = M.db.qlLearn[npc]
+    if not t then t = {}; M.db.qlLearn[npc] = t end
+    if t[itemID] ~= name then t[itemID] = name; qls.learned = qls.learned + 1 end
+end
+mod.QuestLootLearn = Learn
+
+local function Learned(npc) return M.db.qlLearn and M.db.qlLearn[npc] end
 
 M:On("QUEST_LOG_UPDATE", function() dirty = true end)
 M:On("QUEST_ACCEPTED", function() dirty = true end)
@@ -135,7 +170,8 @@ M:On("QUEST_REMOVED", function() dirty = true end)
 ---------------------------------------------------------------------------
 -- The looter: which corpse it was
 ---------------------------------------------------------------------------
-local opened = {}            -- [guid] = name, of my open loot window
+local opened = {}            -- [guid] = { name, items = { [itemID] = name } }, of my open loot window
+local function E(s) return (mod.Esc(s):gsub(":", "%%3A")) end
 local sharedAt = {}          -- [guid] = GetTime(): told the team already
 
 local function OnLootOpened()
@@ -143,12 +179,27 @@ local function OnLootOpened()
     if not On() or not GetNumLootItems or not GetLootSourceInfo then return end
     local tname, tguid = Safe(UnitName, "target"), Safe(UnitGUID, "target")
     for i = 1, (Safe(GetNumLootItems) or 0) do
+        -- a quest item in this slot?
+        local itemID, itemName
+        local link = Safe(GetLootSlotLink, i)
+        if GetLootSlotInfo then
+            local ok, _, n, _, _, _, _, isQuest, questID = pcall(GetLootSlotInfo, i)
+            if ok and ((isQuest == true and not MMT.IsSecret(isQuest)) or (type(questID) == "number" and not MMT.IsSecret(questID) and questID > 0)) then
+                itemID = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+                itemName = type(link) == "string" and link:match("%[(.-)%]") or (type(n) == "string" and not MMT.IsSecret(n) and n) or nil
+            end
+        end
         local src = { pcall(GetLootSourceInfo, i) }
         for s = 2, #src, 2 do
             local guid = src[s]
             if type(guid) == "string" and not MMT.IsSecret(guid) and guid:find("^Creature%-")
                 and not (mod.BossLootKnown and mod.BossLootKnown(guid)) then
-                opened[guid] = (guid == tguid and tname) or ""
+                local o = opened[guid] or { name = (guid == tguid and tname) or "", items = {} }
+                opened[guid] = o
+                if itemID and itemName then
+                    o.items[itemID] = itemName
+                    Learn(NpcOf(guid), itemID, itemName)
+                end
             end
         end
     end
@@ -158,10 +209,13 @@ local function OnLootClosed()
     if not next(opened) then return end
     local now = GetTime()
     for guid, t in pairs(sharedAt) do if now - t > KEEP then sharedAt[guid] = nil end end
-    for guid, name in pairs(opened) do
+    for guid, o in pairs(opened) do
         if not sharedAt[guid] then
             sharedAt[guid] = now
-            MMT.SendToTeam(("QQLG:%s:%s"):format(guid, mod.Esc(name)), true)
+            local items = {}
+            for id, n in pairs(o.items) do items[#items + 1] = ("%d=%s"):format(id, E(n)) end
+            table.sort(items)
+            MMT.SendToTeam(("QQLG:%s:%s:%s"):format(guid, E(o.name), table.concat(items, ";")), true)
             qls.shared = qls.shared + 1
         end
     end
@@ -207,10 +261,23 @@ mod.QuestLootCheck = CheckWatch
 
 local function OnCorpse(key, _, body)
     if not On() or type(CanLootUnit) ~= "function" then return end
-    local guid, name = body:match("^([^:]+):?(.*)$")
+    local guid, rest = body:match("^([^:]+):?(.*)$")
     if not guid or not guid:find("^Creature%-") or watch[guid] then return end
     local npc = NpcOf(guid)
-    local item = npc and mod.QuestLootNeed()[npc]
+    if not npc then return end
+    local name, list = rest:match("^([^:]*):?(.*)$")
+    -- the looter's quest items: learn them, and they are candidates
+    local cands = {}
+    for id, n in (list or ""):gmatch("(%d+)=([^;]+)") do
+        n = mod.Unesc(n)
+        Learn(npc, tonumber(id), n)
+        cands[#cands + 1] = n
+    end
+    for _, n in pairs(Learned(npc) or {}) do cands[#cands + 1] = n end
+    local want = mod.QuestLootWanted()
+    local item
+    for _, n in ipairs(cands) do if want[n:lower()] then item = want[n:lower()] break end end
+    item = item or mod.QuestLootNeed()[npc]        -- (Questie's list)
     if not item then return end
     qls.got = qls.got + 1
     name = name ~= "" and mod.Unesc(name) or NpcName(npc) or "a mob"
@@ -276,8 +343,11 @@ mod.QuestLootTags = { QQLG = OnCorpse, QQLK = function(...) return OnReport(...)
 function mod.QuestLootReport(add)
     local n = 0
     for _ in pairs(watch) do n = n + 1 end
-    add(("Quest loot: on=%s questie=%s needs=%d shared=%d got=%d watching=%d sent=%d shown=%d"):format(tostring(On()),
-        tostring(qls.questie), qls.needs, qls.shared, qls.got, n, qls.sent, qls.shown))
+    local mobs, w = 0, 0
+    for _ in pairs(M.db.qlLearn or {}) do mobs = mobs + 1 end
+    for _ in pairs(mod.QuestLootWanted()) do w = w + 1 end
+    add(("Quest loot: on=%s wanted=%d learnedMobs=%d questie=%s questieMobs=%d shared=%d got=%d watching=%d sent=%d shown=%d"):format(tostring(On()),
+        w, mobs, tostring(qls.questie), qls.needs, qls.shared, qls.got, n, qls.sent, qls.shown))
 end
 
 -- for the tests

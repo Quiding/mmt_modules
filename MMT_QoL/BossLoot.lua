@@ -570,7 +570,7 @@ F = mod.Feature({
             { value = "ALL", text = "On every character" }, { value = "OFF", text = "Not on this character" } }, "blShow")
         ui.Check("Raid warning text", "blRaid", "The reminder in the middle of the screen, like a raid warning.")
         ui.Check("Sound", "blSound", "The raid warning sound with each reminder.")
-        ui.Check("Quest items on other mobs too", "blMobs", "After someone loots a mob, everyone with this part on who needs a quest item it drops (their quest log and Questie's drop list) checks whether the corpse still has loot for them - the reminder names them with the item. Needs Questie.")
+        ui.Check("Quest items on other mobs too", "blMobs", "After someone loots a mob, everyone with this part on who needs a quest item it drops checks whether the corpse still has loot for them - the reminder names them with the item. Which mob drops what: the looter's own loot window, a list learned from the team's loot windows, and Questie when it is loaded.")
     end,
     Report = function(add)
         if mod.QuestLootReport then mod.QuestLootReport(add) end
