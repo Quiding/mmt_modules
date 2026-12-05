@@ -1,0 +1,285 @@
+-- MMT Quality of life: boss loot reminder, part 2 - quest items on ordinary mobs
+-- (option blMobs of the "Boss loot reminder" part).
+--
+-- When a character has looted a creature (not a watched boss), it tells the team which
+-- corpse it was:
+--   QQLG:<guid>:<name>
+-- Each team member that still needs a quest item that creature drops (its own quest log,
+-- and Questie's list of which creatures drop which item) asks the game whether that corpse
+-- still has loot for it, and tells the team while the answer changes:
+--   QQLK:<guid>:<1|0>:<item>:<name>     1 = loot left for me on it, 0 = looted
+-- The reminder character names them once, a moment later, and once more if still not looted.
+--
+-- One copy for the whole group or one for each? The game's answer per character tells: a
+-- quest item someone else took is no longer loot for the others, so they aren't named.
+
+local _, mod = ...
+local MMT = MMT
+local M = mod.M
+
+local CHECK_EVERY = 3        -- s: my corpse check while one has loot for me
+local KEEP = 120             -- s: a corpse is watched this long
+local FIRST, AGAIN = 3, 30   -- s: the reminder after the first report, and once more
+local qls = { shared = 0, got = 0, sent = 0, shown = 0, needs = 0, questie = false }
+mod.qls = qls
+
+local function Safe(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or v == nil or MMT.IsSecret(v) then return nil end
+    return v
+end
+
+local function On()
+    return mod.BossLootF and mod.Active(mod.BossLootF) and M.db.blMobs and true or false
+end
+
+local function Wipe(t) for k in pairs(t) do t[k] = nil end end
+
+local function NpcOf(guid)
+    return tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+end
+
+---------------------------------------------------------------------------
+-- What I need: [creature ID] = item name (my unfinished quest items, by Questie)
+---------------------------------------------------------------------------
+local function DB()
+    local L = rawget(_G, "QuestieLoader")
+    if type(L) ~= "table" or type(L.ImportModule) ~= "function" then return nil end
+    local ok, db = pcall(L.ImportModule, L, "QuestieDB")
+    if ok and type(db) == "table" and type(db.QueryItemSingle) == "function" and type(db.QueryQuestSingle) == "function" then
+        return db
+    end
+end
+
+local need, dirty = {}, true
+
+local function GameObjectives(questID)
+    if C_QuestLog and C_QuestLog.GetQuestObjectives then
+        local ok, list = pcall(C_QuestLog.GetQuestObjectives, questID)
+        if ok and type(list) == "table" then return list end
+    end
+    return {}
+end
+
+local function Query(db, fn, id, key)
+    local ok, v = pcall(db[fn], id, key)
+    if ok then return v end
+end
+
+local function AddQuest(db, questID, complete)
+    questID = tonumber(questID)
+    if not questID or questID <= 0 or complete == 1 or complete == true then return end
+    local objectives = Query(db, "QueryQuestSingle", questID, "objectives")
+    local items = type(objectives) == "table" and objectives[3]
+    if type(items) ~= "table" then return end
+    local game = GameObjectives(questID)
+    for _, it in pairs(items) do
+        local itemID = type(it) == "table" and tonumber(it[1])
+        if itemID then
+            local name = Query(db, "QueryItemSingle", itemID, "name")
+            name = type(name) == "string" and name or nil
+            local done = false
+            if name then
+                for _, o in ipairs(game) do
+                    if type(o) == "table" and type(o.text) == "string" and not MMT.IsSecret(o.text) and o.text:find(name, 1, true) then
+                        done = o.finished == true
+                    end
+                end
+            end
+            if not done then
+                local npcs = Query(db, "QueryItemSingle", itemID, "npcDrops")
+                if type(npcs) == "table" then
+                    for _, npc in pairs(npcs) do
+                        npc = tonumber(npc)
+                        if npc then need[npc] = name or ("item " .. itemID) end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function Rebuild()
+    dirty = false
+    Wipe(need)
+    local db = DB()
+    qls.questie = db ~= nil
+    if not db then return end
+    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+        for i = 1, (Safe(C_QuestLog.GetNumQuestLogEntries) or 0) do
+            local info = Safe(C_QuestLog.GetInfo, i)
+            if type(info) == "table" and not info.isHeader then AddQuest(db, info.questID, info.isComplete) end
+        end
+    elseif GetNumQuestLogEntries and GetQuestLogTitle then
+        for i = 1, (Safe(GetNumQuestLogEntries) or 0) do
+            local ok, _, _, _, isHeader, _, complete, _, id = pcall(GetQuestLogTitle, i)
+            if ok and not isHeader then AddQuest(db, id, complete) end
+        end
+    end
+    local n = 0
+    for _ in pairs(need) do n = n + 1 end
+    qls.needs = n
+end
+
+function mod.QuestLootNeed()
+    if dirty then Rebuild() end
+    return need
+end
+function mod.QuestLootDirty() dirty = true end
+
+M:On("QUEST_LOG_UPDATE", function() dirty = true end)
+M:On("QUEST_ACCEPTED", function() dirty = true end)
+M:On("QUEST_REMOVED", function() dirty = true end)
+
+---------------------------------------------------------------------------
+-- The looter: which corpse it was
+---------------------------------------------------------------------------
+local opened = {}            -- [guid] = name, of my open loot window
+local sharedAt = {}          -- [guid] = GetTime(): told the team already
+
+local function OnLootOpened()
+    Wipe(opened)
+    if not On() or not GetNumLootItems or not GetLootSourceInfo then return end
+    local tname, tguid = Safe(UnitName, "target"), Safe(UnitGUID, "target")
+    for i = 1, (Safe(GetNumLootItems) or 0) do
+        local src = { pcall(GetLootSourceInfo, i) }
+        for s = 2, #src, 2 do
+            local guid = src[s]
+            if type(guid) == "string" and not MMT.IsSecret(guid) and guid:find("^Creature%-")
+                and not (mod.BossLootKnown and mod.BossLootKnown(guid)) then
+                opened[guid] = (guid == tguid and tname) or ""
+            end
+        end
+    end
+end
+
+local function OnLootClosed()
+    if not next(opened) then return end
+    local now = GetTime()
+    for guid, t in pairs(sharedAt) do if now - t > KEEP then sharedAt[guid] = nil end end
+    for guid, name in pairs(opened) do
+        if not sharedAt[guid] then
+            sharedAt[guid] = now
+            MMT.SendToTeam(("QQLG:%s:%s"):format(guid, mod.Esc(name)), true)
+            qls.shared = qls.shared + 1
+        end
+    end
+    Wipe(opened)
+end
+
+---------------------------------------------------------------------------
+-- Each member: a corpse with a quest item I need
+---------------------------------------------------------------------------
+local watch = {}             -- [guid] = { at, item, name, left, sent }
+local ticker
+local OnReport               -- (below)
+
+local function NpcName(npc)
+    local db = DB()
+    local n = db and Query(db, "QueryNPCSingle", npc, "name")
+    return type(n) == "string" and n or nil
+end
+
+local function CheckWatch()
+    local now = GetTime()
+    for guid, w in pairs(watch) do
+        if now - w.at > KEEP then
+            watch[guid] = nil
+        else
+            local ok, left = pcall(CanLootUnit, guid)
+            if ok and left ~= nil and not MMT.IsSecret(left) and left ~= w.left then
+                w.left = left and true or false
+                if w.left then w.sent = true end
+                if w.sent then
+                    local body = ("%s:%d:%s:%s"):format(guid, w.left and 1 or 0, mod.Esc(w.item), mod.Esc(w.name))
+                    MMT.SendToTeam("QQLK:" .. body, true)
+                    qls.sent = qls.sent + 1
+                    OnReport(MMT.PlayerFull(), nil, body)
+                end
+                if not w.left then watch[guid] = nil end
+            end
+        end
+    end
+    if not next(watch) and ticker then ticker:Cancel(); ticker = nil end
+end
+mod.QuestLootCheck = CheckWatch
+
+local function OnCorpse(key, _, body)
+    if not On() or type(CanLootUnit) ~= "function" then return end
+    local guid, name = body:match("^([^:]+):?(.*)$")
+    if not guid or not guid:find("^Creature%-") or watch[guid] then return end
+    local npc = NpcOf(guid)
+    local item = npc and mod.QuestLootNeed()[npc]
+    if not item then return end
+    qls.got = qls.got + 1
+    name = name ~= "" and mod.Unesc(name) or NpcName(npc) or "a mob"
+    watch[guid] = { at = GetTime(), item = item, name = name }
+    C_Timer.After(0.5, CheckWatch)
+    if not ticker and C_Timer.NewTicker then ticker = C_Timer.NewTicker(CHECK_EVERY, CheckWatch) end
+end
+
+---------------------------------------------------------------------------
+-- The reminder
+---------------------------------------------------------------------------
+local corpses = {}           -- [guid] = { at, name, left = { [key] = item }, n }
+
+local function Who(key) return MMT.ShownName and MMT.ShownName(key) or (key:match("^[^-]+")) end
+
+function mod.QuestLootLeft(guid)
+    local c = corpses[guid]
+    local out = {}
+    if not c then return out end
+    for key, item in pairs(c.left) do out[#out + 1] = { key = key, item = item } end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    return out
+end
+
+local function Remind(guid)
+    local c = corpses[guid]
+    if not c or not (mod.BossLootShowsHere and mod.BossLootShowsHere()) then return end
+    local list = mod.QuestLootLeft(guid)
+    if #list == 0 then return end
+    local parts = {}
+    for i, e in ipairs(list) do parts[i] = ("%s (%s)"):format(Who(e.key), e.item) end
+    MMT.Print("|cffffff4dQuest loot on %s:|r %s", c.name, table.concat(parts, ", "))
+    if M.db.blSound and PlaySound then pcall(PlaySound, SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_OPEN or 875, "Master") end
+    qls.shown = qls.shown + 1
+end
+mod.QuestLootRemind = Remind
+
+OnReport = function(key, _, body)
+    local guid, left, item, name = body:match("^([^:]+):([01]):([^:]*):?(.*)$")
+    if not guid then return end
+    local now = GetTime()
+    for g, c in pairs(corpses) do if now - c.at > KEEP then corpses[g] = nil end end
+    local c = corpses[guid]
+    if not c then
+        if left ~= "1" then return end
+        c = { at = now, name = name ~= "" and mod.Unesc(name) or "a mob", left = {} }
+        corpses[guid] = c
+        C_Timer.After(FIRST, function() if corpses[guid] == c then Remind(guid) end end)
+        C_Timer.After(FIRST + AGAIN, function() if corpses[guid] == c then Remind(guid) end end)
+    end
+    c.left[key] = left == "1" and mod.Unesc(item) or nil
+    if not next(c.left) then corpses[guid] = nil end
+end
+
+M:On("LOOT_OPENED", function() local ok, err = pcall(OnLootOpened) if not ok then M:Debug("quest loot: %s", tostring(err)) end end)
+M:On("LOOT_CLOSED", function()
+    C_Timer.After(0.3, function() pcall(OnLootClosed) end)
+    if next(watch) then C_Timer.After(0.5, CheckWatch) end
+end)
+
+mod.QuestLootTags = { QQLG = OnCorpse, QQLK = function(...) return OnReport(...) end }
+
+function mod.QuestLootReport(add)
+    local n = 0
+    for _ in pairs(watch) do n = n + 1 end
+    add(("Quest loot: on=%s questie=%s needs=%d shared=%d got=%d watching=%d sent=%d shown=%d"):format(tostring(On()),
+        tostring(qls.questie), qls.needs, qls.shared, qls.got, n, qls.sent, qls.shown))
+end
+
+-- for the tests
+mod.QuestLoot = { watch = watch, corpses = corpses, OnCorpse = OnCorpse, OnReport = function(...) return OnReport(...) end,
+    Rebuild = Rebuild, sharedAt = sharedAt }

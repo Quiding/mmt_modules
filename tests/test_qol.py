@@ -408,7 +408,7 @@ run(A, amod, r'''function(m)
   assert(IMPORTED == "BGR!1!QUJD" and SLASHED == "removeunusedcategories", "import " .. tostring(IMPORTED) .. " / " .. tostring(SLASHED))
   local n = 0
   m.M.Report(m.M, function() n = n + 1 end)
-  assert(n == 19, "report lines " .. n)   -- one per feature (boss loot, names, loot by price, valuable loot, module settings, mage scrolls too) + the module line + role items sync + Auctionator status + PallyPower
+  assert(n == 20, "report lines " .. n)   -- one per feature (boss loot + quest loot, names, loot by price, valuable loot, module settings, mage scrolls too) + the module line + role items sync + Auctionator status + PallyPower
   return "Anna: whole setup asked, imported, report ok"
 end''')
 
@@ -1922,4 +1922,73 @@ run(A, amod, r"""function(m)
   IsInInstance = inst
   RunTimers()
   return "boss loot: corpse shared with the team"
+end""")
+
+# quest items on ordinary mobs: the looter shares the corpse, who needs its quest item checks it
+run(A, amod, r"""function(m)
+  local Q = m.QuestLoot
+  local save = { QuestieLoader = QuestieLoader, C_QuestLog = C_QuestLog, CanLootUnit = CanLootUnit,
+    GetNumLootItems = GetNumLootItems, GetLootSourceInfo = GetLootSourceInfo, GetLootSlotLink = GetLootSlotLink }
+  m.M.db.bossLoot = true
+  m.M.db.blMobs = true
+  m.M.db.blShow = "ALL"
+  MMT.PlayerFull = MMT.PlayerFull or function() return ME end
+  local after, timers = C_Timer.After, {}
+  C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
+  local function RunTimers() local n = 0 while #timers > 0 and n < 50 do n = n + 1 table.remove(timers, 1)() end end
+  local DBQ = {
+    QueryQuestSingle = function(id, key) if id == 100 and key == "objectives" then return { nil, nil, { { 5000, "Red Bandana" } } } end end,
+    QueryItemSingle = function(id, key)
+      if id == 5000 and key == "name" then return "Red Bandana" end
+      if id == 5000 and key == "npcDrops" then return { 116, 474 } end
+    end,
+    QueryNPCSingle = function(id, key) if id == 116 and key == "name" then return "Defias Bandit" end end,
+  }
+  QuestieLoader = { ImportModule = function(_, name) if name == "QuestieDB" then return DBQ end end }
+  local fulfilled = false
+  C_QuestLog = { GetNumQuestLogEntries = function() return 1 end,
+    GetInfo = function() return { questID = 100, isHeader = false, isComplete = false } end,
+    GetQuestObjectives = function() return { { text = "Red Bandana: 2/10", finished = fulfilled } } end }
+  m.QuestLootDirty()
+  assert(m.QuestLootNeed()[116] == "Red Bandana", "need list")
+  local G = "Creature-0-1-2-3-116-0005"
+  local LOOT = true
+  CanLootUnit = function(g) return g == G and LOOT end
+  SENT, PRINTS = {}, {}
+  Q.OnCorpse("Main-Realm", nil, G .. ":")
+  RunTimers()
+  assert(SENT[1] == "QQLK:" .. G .. ":1:Red Bandana:Defias Bandit", "report: " .. tostring(SENT[1]))
+  local said = false
+  for _, p in ipairs(PRINTS) do if p:find("Quest loot on Defias Bandit", 1, true) and p:find("Red Bandana", 1, true) then said = true end end
+  assert(said, "no reminder: " .. table.concat(PRINTS, " / "))
+  -- looted: 0, the corpse is done
+  LOOT = false
+  m.QuestLootCheck()
+  assert(SENT[#SENT] == "QQLK:" .. G .. ":0:Red Bandana:Defias Bandit", "looted: " .. tostring(SENT[#SENT]))
+  assert(not Q.corpses[G] and not Q.watch[G], "corpse kept")
+  -- a mob I need nothing from, and a finished objective: nothing
+  SENT = {}
+  Q.OnCorpse("Main-Realm", nil, "Creature-0-1-2-3-999-0001:")
+  fulfilled = true
+  m.QuestLootDirty()
+  Q.OnCorpse("Main-Realm", nil, "Creature-0-1-2-3-474-0009:")
+  RunTimers()
+  assert(#SENT == 0, "sent for nothing: " .. tostring(SENT[1]))
+  -- the looter shares the corpse after the loot window closes
+  local L = "Creature-0-1-2-3-116-0077"
+  GetNumLootItems = function() return 1 end
+  GetLootSlotLink = function() return "|cffffffff|Hitem:1:::|h[Linen Cloth]|h|r" end
+  GetLootSourceInfo = function() return L, 1 end
+  SENT = {}
+  EVENTS.LOOT_OPENED()
+  EVENTS.LOOT_CLOSED()
+  RunTimers()
+  local shared = false
+  for _, x in ipairs(SENT) do if x == "QQLG:" .. L .. ":" then shared = true end end
+  assert(shared, "corpse not shared: " .. table.concat(SENT, " / "))
+  for k, v in pairs(save) do _G[k] = v end
+  C_Timer.After = after
+  m.M.db.bossLoot = false
+  m.M.db.blShow = "LEADER"
+  return "quest loot: corpse shared, needed item named, looted"
 end""")

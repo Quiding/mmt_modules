@@ -263,6 +263,7 @@ local function Known(guid)
     for _, rec in pairs(mine) do if rec.guids[guid] then return true end end
     return false
 end
+mod.BossLootKnown = Known
 
 local function ScanLoot()
     if not next(mine) or not GetNumLootItems then return end
@@ -547,7 +548,9 @@ F = mod.Feature({
         "A Tarnished Undermine Real or a quest item left on the boss is named on its own (seen in each character's own loot window, also with personal loot). Bosses that give a daily Real count it before the loot is opened; who already had it today is listed once.",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
     },
-    tags = { QBLK = OnReport, QBLG = OnGuids },
+    tags = { QBLK = OnReport, QBLG = OnGuids,
+        QQLG = function(...) return mod.QuestLootTags.QQLG(...) end,      -- (QuestLoot.lua)
+        QQLK = function(...) return mod.QuestLootTags.QQLK(...) end },
     OnEnable = function()
         if not F.ticker and C_Timer and C_Timer.NewTicker then
             F.ticker = C_Timer.NewTicker(CHECK_EVERY, function() if next(mine) then CheckMine() end end)
@@ -567,8 +570,10 @@ F = mod.Feature({
             { value = "ALL", text = "On every character" }, { value = "OFF", text = "Not on this character" } }, "blShow")
         ui.Check("Raid warning text", "blRaid", "The reminder in the middle of the screen, like a raid warning.")
         ui.Check("Sound", "blSound", "The raid warning sound with each reminder.")
+        ui.Check("Quest items on other mobs too", "blMobs", "After someone loots a mob, everyone with this part on who needs a quest item it drops (their quest log and Questie's drop list) checks whether the corpse still has loot for them - the reminder names them with the item. Needs Questie.")
     end,
     Report = function(add)
+        if mod.QuestLootReport then mod.QuestLootReport(add) end
         local n = 0
         for _ in pairs(mine) do n = n + 1 end
         add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d guidsGot=%d adopted=%d dailyReals=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
@@ -582,6 +587,8 @@ F = mod.Feature({
         end
     end,
 })
+
+mod.BossLootF = F
 
 -- for the tests
 mod.BossLoot = { mine = mine, kills = kills, OnReport = function(...) return OnReport(...) end, OnEncounterEnd = OnEncounterEnd, OnGuids = OnGuids,

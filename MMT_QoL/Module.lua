@@ -129,6 +129,7 @@ local M = MMT.NewModule({
         rxPartyStrip = true,       -- RestedXP's Active Party Steps as a name strip on the guide window (RestedXPParty.lua)
         -- boss loot reminder (BossLoot.lua)
         bossLoot = false,
+        blMobs = true,             -- also quest items on ordinary mobs (QuestLoot.lua)
         blFirst = 15,              -- first reminder this many seconds after the kill
         blRepeat = 30,             -- then again every ... s (0 = once)
         blShow = "LEADER",         -- show the reminders: LEADER (FTL leader) | ALL | OFF
