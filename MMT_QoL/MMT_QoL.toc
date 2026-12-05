@@ -32,6 +32,7 @@ Ellesmere.lua
 EllesmereWindow.lua
 ModuleSync.lua
 SmartBuffAlerts.lua
+SmartBuffFix.lua
 RestedXP.lua
 RestedXPParty.lua
 NameSwap.lua

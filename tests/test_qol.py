@@ -1685,3 +1685,16 @@ run(A, amod, r"""function(m)
   RXP.v2.GetGuideWindowAnchorFrame = nil
   return "RestedXP party steps: strip members, window hidden, kept beside the guide window, back when off"
 end""")
+
+# SmartBuff's range check with a secret range (in combat): no error, counts as in range
+run(A, amod, r"""function(m)
+  SMARTBUFF_UnitIsOutOfBuffRange = function(spell, unit)
+    if unit == "party1" then error("attempt to compare local 'inRange' (a secret boolean value)") end
+    return unit == "party2"
+  end
+  assert(m.WrapSmartBuffRange(), "not wrapped")
+  assert(SMARTBUFF_UnitIsOutOfBuffRange(21562, "party1") == false, "secret range: in range")
+  assert(SMARTBUFF_UnitIsOutOfBuffRange(21562, "party2") == true, "readable range kept")
+  assert(m.sbRange.caught == 1, "caught count")
+  return "SmartBuff: secret range caught"
+end""")
