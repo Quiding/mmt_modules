@@ -3,8 +3,8 @@
 -- RestedXP (4.11+) shows the party's current steps in a big window of its own
 -- (RXPActivePartyStepsFrame, one tab per party member). With rxPartyStrip on, that
 -- window stays hidden; a slim row of the party's names hangs on the guide window
--- (below it, or above it when RestedXP puts its active steps below), each with the
--- step that member is on: green = the same as yours, yellow = another. Hovering a
+-- (a row below it as wide as the window, or a column beside it when there's no room
+-- below), in RestedXP's own look. Hovering a
 -- name opens RestedXP's own window beside the guide window on that member's tab
 -- (nothing of its rendering is copied); it goes again when the mouse leaves both.
 -- A click pins it open (click again: unpinned). Its data stays RestedXP's own
@@ -45,14 +45,6 @@ mod.RxpGuideFrame = Guide
 local function PartyWidget()
     local a = RXP()
     return a and a.v2.state.activePartyStepFrame
-end
-
--- my current step index in the guide (nil without a guide)
-local function MyIndex()
-    local a = RXP()
-    if not (a and a.currentGuide and type(a.GetGuideProgress) == "function") then return nil end
-    local ok, i = pcall(a.GetGuideProgress)
-    return ok and tonumber(i) or nil
 end
 
 -- { { name, index, title } } of the party members RestedXP has steps for, sorted
@@ -147,7 +139,6 @@ mod.RxpPartyShow, mod.RxpPartyHide = ShowPopup, HidePopup
 -- The strip
 ---------------------------------------------------------------------------
 local COLUMN_W = 110
-local GREEN, YELLOW, GREY = "|cff60e060", "|cffffd040", "|cff9a9a9a"
 
 -- RestedXP's look: its v2 theme (font, colours, edge) with its own backdrop helper, as on
 -- its party tabs; without it (old look) a plain dark one
@@ -254,10 +245,16 @@ function mod.RxpPartyRefresh()
         strip = CreateFrame("Frame", "MMTQoLRxpPartyStrip", guide)
         strip:SetHeight(20)
         strip:SetScript("OnUpdate", WatchMouse)
+        -- the guide window resized (or laid out after us): the tabs fit it again
+        strip:SetScript("OnSizeChanged", function()
+            if strip.sizing then return end
+            strip.sizing = true
+            C_Timer.After(0, function() strip.sizing = nil pcall(mod.RxpPartyRefresh) end)
+        end)
     end
     -- (RestedXP may make its new guide window after us, or switch looks)
     if strip.GetParent and strip:GetParent() ~= guide then strip:SetParent(guide) end
-    local list, mine = Members(), MyIndex()
+    local list = Members()
     local n = #list
     -- a row below the guide window when there is room (and RestedXP's active steps aren't
     -- there); else a column on its outer side (left when the window is on the screen's right half)
@@ -283,22 +280,24 @@ function mod.RxpPartyRefresh()
         strip:SetWidth(COLUMN_W)
         strip:SetHeight(math.max(20, n * 22 - 2))
     end
-    local width = (guide:GetWidth() or 240) - 4
-    local each = n > 0 and (width - (n - 1) * 2) / n or width
+    -- the row's own width (it is the guide window's, between its edges): every tab the same
+    local width = (strip.GetWidth and strip:GetWidth() or 0)
+    if not width or width <= 0 then width = (guide:GetWidth() or 240) - 4 end
+    local GAP = 3
+    local each = n > 0 and (width - (n - 1) * GAP) / n or width
     for i, m in ipairs(list) do
         local t = Tab(i)
         t.member = m.name
         t:ClearAllPoints()
         if strip.mode == "row" then
-            t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * (each + 2), 0)
+            t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * (each + GAP), 0)
             t:SetWidth(math.max(20, each))
         else
             t:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -(i - 1) * 22)
             t:SetWidth(COLUMN_W)
         end
-        local col = (not m.index or not mine) and GREY or (m.index == mine and GREEN or YELLOW)
         local first = m.name:match("^(%S+)") or m.name   -- (RestedXP's names can have a second word)
-        t.text:SetText(m.index and ("%s %s%d|r"):format(first, col, m.index) or first)
+        t.text:SetText(first)
         Style(t, false)
         t.pin:SetShown(pinned and showing == m.name)
         t:Show()
