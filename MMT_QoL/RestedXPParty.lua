@@ -229,7 +229,8 @@ function mod.RxpPartyRefresh()
     local bottom = guide.GetBottom and guide:GetBottom() or 100
     local screenW = UIParent and UIParent.GetWidth and UIParent:GetWidth() or 0
     local centre = ((guide.GetLeft and guide:GetLeft() or 0) + (guide.GetRight and guide:GetRight() or 0)) / 2
-    local gs, us = guide.GetEffectiveScale and guide:GetEffectiveScale() or 1, UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+    local gs = guide.GetEffectiveScale and guide:GetEffectiveScale() or 1
+    local us = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
     if not stepsBelow and bottom > 24 then
         strip.mode = "row"
         strip:SetPoint("TOPLEFT", guide, "BOTTOMLEFT", 2, -1)

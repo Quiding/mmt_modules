@@ -127,6 +127,13 @@ local M = MMT.NewModule({
         rxLayoutAll = false,       -- "Send my RestedXP layout": all other RestedXP options too
         rxLayoutFrom = "TEAM",     -- who may send me a RestedXP layout: TEAM | LEADER
         rxPartyStrip = true,       -- RestedXP's Active Party Steps as a name strip on the guide window (RestedXPParty.lua)
+        -- boss loot reminder (BossLoot.lua)
+        bossLoot = false,
+        blFirst = 15,              -- first reminder this many seconds after the kill
+        blRepeat = 30,             -- then again every ... s (0 = once)
+        blShow = "LEADER",         -- show the reminders: LEADER (FTL leader) | ALL | OFF
+        blRaid = true,             -- raid warning text
+        blSound = true,            -- raid warning sound
         -- profile with other names (NameSwap.lua)
         nx = false,                 -- the window (/mmtqol names)
         nxSwitch = true,           -- "Make a profile" switches this character to it

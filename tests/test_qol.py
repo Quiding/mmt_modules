@@ -408,7 +408,7 @@ run(A, amod, r'''function(m)
   assert(IMPORTED == "BGR!1!QUJD" and SLASHED == "removeunusedcategories", "import " .. tostring(IMPORTED) .. " / " .. tostring(SLASHED))
   local n = 0
   m.M.Report(m.M, function() n = n + 1 end)
-  assert(n == 18, "report lines " .. n)   -- one per feature (names, loot by price, valuable loot, module settings, mage scrolls too) + the module line + role items sync + Auctionator status + PallyPower
+  assert(n == 19, "report lines " .. n)   -- one per feature (boss loot, names, loot by price, valuable loot, module settings, mage scrolls too) + the module line + role items sync + Auctionator status + PallyPower
   return "Anna: whole setup asked, imported, report ok"
 end''')
 
@@ -1697,4 +1697,63 @@ run(A, amod, r"""function(m)
   assert(SMARTBUFF_UnitIsOutOfBuffRange(21562, "party2") == true, "readable range kept")
   assert(m.sbRange.caught == 1, "caught count")
   return "SmartBuff: secret range caught"
+end""")
+
+# boss loot reminder: my corpse check -> QBLK, the leader names who still has loot
+run(A, amod, r"""function(m)
+  local B = m.BossLoot
+  local save = { IsInInstance = IsInInstance, UnitGUID = UnitGUID, UnitName = UnitName, UnitIsBossMob = UnitIsBossMob,
+    UnitClassification = UnitClassification, UnitLevel = UnitLevel, CanLootUnit = CanLootUnit, IsInGroup = IsInGroup }
+  m.M.db.bossLoot = true
+  MMT.PlayerFull = MMT.PlayerFull or function() return ME end
+  m.M.db.blShow = "ALL"   -- (earlier parts set an FTL leader)
+  -- timers wait until run (the reminder comes after the reports)
+  local after, timers = C_Timer.After, {}
+  C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
+  local function RunTimers() local n = 0 while #timers > 0 and n < 50 do n = n + 1 table.remove(timers, 1)() end end
+  local LOOT = true
+  IsInInstance = function() return true, "party" end
+  UnitGUID = function(u) if u == "target" then return "Creature-0-1-2-3-5709-0001" end end
+  local realName = UnitName
+  UnitName = function(u) if u == "target" then return "Shade of Eranikus" end return realName(u) end
+  UnitIsBossMob = function() return false end
+  UnitClassification = function() return "elite" end
+  UnitLevel = function() return 55 end
+  CanLootUnit = function(g) return LOOT end
+  IsInGroup = function() return false end
+  EVENTS.ENCOUNTER_START(1, "Shade of Eranikus")
+  EVENTS.PLAYER_TARGET_CHANGED()
+  SENT = {}
+  PRINTS = {}
+  EVENTS.ENCOUNTER_END(1, "Shade of Eranikus", 1, 5, 0)
+  RunTimers()
+  assert(B.mine["Shade of Eranikus"], "corpse not watched")
+  assert(SENT[1] == "QBLK:Shade of Eranikus:1", "sent: " .. tostring(SENT[1]))
+  -- the leader (here: this client) has me with loot left, and a team member
+  B.OnReport("Bob-Realm", nil, "Shade of Eranikus:1")
+  local left = m.BossLootLeft("Shade of Eranikus")
+  assert(#left == 2, "two with loot left: " .. #left)
+  RunTimers()
+  local said = false
+  for _, p in ipairs(PRINTS) do if p:find("Loot Shade of Eranikus:", 1, true) then said = true end end
+  assert(said, "no reminder")
+  -- I loot it, then Bob
+  LOOT = false
+  EVENTS.LOOT_CLOSED()
+  RunTimers()
+  assert(SENT[#SENT] == "QBLK:Shade of Eranikus:0", "looted not sent: " .. tostring(SENT[#SENT]))
+  assert(#m.BossLootLeft("Shade of Eranikus") == 1, "Bob left")
+  PRINTS = {}
+  B.OnReport("Bob-Realm", nil, "Shade of Eranikus:0")
+  assert(B.kills["Shade of Eranikus"].done, "not done")
+  assert(PRINTS[1] and PRINTS[1]:find("Everyone has looted Shade of Eranikus", 1, true), "no all-done line: " .. tostring(PRINTS[1]))
+  -- a boss nobody had loot on: no reminder
+  PRINTS = {}
+  B.OnReport("Bob-Realm", nil, "Hakkar:0")
+  assert(not B.kills["Hakkar"] and #PRINTS == 0, "a 0 alone starts nothing")
+  for k, v in pairs(save) do _G[k] = v end
+  C_Timer.After = after
+  m.M.db.bossLoot = false
+  m.M.db.blShow = "LEADER"
+  return "boss loot: corpse watched, reminder, everyone looted"
 end""")

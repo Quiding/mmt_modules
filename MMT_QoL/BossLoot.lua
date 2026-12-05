@@ -1,0 +1,249 @@
+-- MMT Quality of life: after a boss dies, a reminder until every team member has looted it.
+--
+-- Each character keeps the boss's GUID while a dungeon / raid encounter runs (the
+-- game's boss units, or a target / mouseover with the encounter's name or the boss
+-- flag; also a dead target with that name after the end). From ENCOUNTER_END on it
+-- asks the game whether that corpse still has loot for it (CanLootUnit), right after
+-- the fight, after each loot window and every few seconds, and tells the team when the
+-- answer changes:
+--   QBLK:<boss>:<1|0>       1 = loot left for me on it, 0 = nothing (looted, or none for me)
+-- The character that shows the reminders (the FTL leader, else the group leader; or
+-- every character, see the options) collects the answers per boss. A little after
+-- the kill, and again every so often, it says who still has loot on it - chat line,
+-- raid warning text and sound - until all are done (then once "everyone has looted").
+-- A boss nobody reported loot on (a wipe, nothing to loot) says nothing.
+
+local _, mod = ...
+local MMT = MMT
+local M = mod.M
+
+local F
+local CHECK_EVERY = 3        -- s: my corpse check while a boss has loot for me
+local KEEP = 300             -- s: a boss is watched this long after the kill
+local bls = { kills = 0, sent = 0, got = 0, shown = 0 }
+mod.bls = bls
+
+local function Safe(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or v == nil or MMT.IsSecret(v) then return nil end
+    return v
+end
+
+---------------------------------------------------------------------------
+-- My side: the boss corpses and whether they have loot for me
+---------------------------------------------------------------------------
+local encounter = nil        -- { name, guids = { [guid] = name } } while a fight runs
+local mine = {}              -- [boss name] = { guids = {...}, left = bool|nil, at = GetTime(), sentLeft }
+
+local function InInstance()
+    if not IsInInstance then return false end
+    local inst, kind = IsInInstance()
+    return inst and (kind == "party" or kind == "raid")
+end
+
+local function Remember(unit)
+    if not encounter then return end
+    local guid = Safe(UnitGUID, unit)
+    if type(guid) ~= "string" or not guid:find("^Creature%-") and not guid:find("^Vehicle%-") then return end
+    local name = Safe(UnitName, unit)
+    local boss = unit:match("^boss%d") or (name and name == encounter.name) or Safe(UnitIsBossMob, unit)
+        or Safe(UnitClassification, unit) == "worldboss" or Safe(UnitLevel, unit) == -1
+    if boss and name then encounter.guids[guid] = name end
+end
+mod.BossLootRemember = Remember
+
+-- loot left for me on any of the boss's corpses? true / false / nil (can't tell)
+local function LootLeft(rec)
+    if type(CanLootUnit) ~= "function" then return nil end
+    local any, known = false, false
+    for guid in pairs(rec.guids) do
+        local ok, hasLoot = pcall(CanLootUnit, guid)
+        if ok and hasLoot ~= nil and not MMT.IsSecret(hasLoot) then
+            known = true
+            if hasLoot then any = true end
+        end
+    end
+    if not known then return nil end
+    return any
+end
+
+local OnReport   -- (below)
+
+local function SendState(boss, rec)
+    local left = LootLeft(rec)
+    if left == nil or left == rec.left then return end
+    rec.left = left
+    if left then rec.sentLeft = true end
+    if not left and not rec.sentLeft then return end   -- never had loot here: nothing to say
+    MMT.SendToTeam(("QBLK:%s:%d"):format(mod.Esc(boss), left and 1 or 0), true)
+    bls.sent = bls.sent + 1
+    OnReport(MMT.PlayerFull(), nil, ("%s:%d"):format(mod.Esc(boss), left and 1 or 0))   -- (our own answer, too)
+end
+
+local function CheckMine()
+    local now = GetTime()
+    for boss, rec in pairs(mine) do
+        if now - rec.at > KEEP then
+            mine[boss] = nil
+        else
+            SendState(boss, rec)
+        end
+    end
+end
+mod.BossLootCheck = CheckMine
+
+local function OnEncounterEnd(_, name)
+    if not (mod.Active(F) and encounter) then encounter = nil return end
+    name = (type(name) == "string" and not MMT.IsSecret(name) and name) or encounter.name
+    Remember("target")
+    Remember("mouseover")
+    local guids = encounter.guids
+    encounter = nil
+    if not name or not next(guids) then M:Debug("boss loot: %s ended, no boss corpse known", tostring(name)) return end
+    mine[name] = { guids = guids, at = GetTime() }
+    bls.kills = bls.kills + 1
+    M:Debug("boss loot: %s ended, watching its corpse", name)
+    -- (sending works again a moment after the fight)
+    C_Timer.After(2, CheckMine)
+end
+
+M:On("ENCOUNTER_START", function(_, name)
+    if not mod.Active(F) or not InInstance() then return end
+    name = type(name) == "string" and not MMT.IsSecret(name) and name or nil
+    encounter = { name = name, guids = {} }
+end)
+M:On("ENCOUNTER_END", function(...) local ok, err = pcall(OnEncounterEnd, ...) if not ok then M:Debug("boss loot: %s", tostring(err)) end end)
+M:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function() for i = 1, 5 do Remember("boss" .. i) end end)
+M:On("PLAYER_TARGET_CHANGED", function() Remember("target") end)
+M:On("UPDATE_MOUSEOVER_UNIT", function() Remember("mouseover") end)
+M:On("LOOT_CLOSED", function() if next(mine) then C_Timer.After(0.5, CheckMine) end end)
+
+---------------------------------------------------------------------------
+-- The reminder (on the leader, or everyone)
+---------------------------------------------------------------------------
+local kills = {}             -- [boss] = { at, left = { [key] = true|false }, said, done }
+
+local function ShowsHere()
+    local where = M.db.blShow
+    if where == "OFF" then return false end
+    if where == "ALL" then return true end
+    local leader = MMT.FTLLeader and MMT.FTLLeader()
+    if leader then return MMT.IsSelf(leader) end
+    if IsInGroup and IsInGroup() then return UnitIsGroupLeader and UnitIsGroupLeader("player") or false end
+    return true
+end
+mod.BossLootShowsHere = ShowsHere
+
+local function Who(key) return MMT.ShownName and MMT.ShownName(key) or (key:match("^[^-]+")) end
+
+-- the team members (keys) with loot left on boss, sorted
+function mod.BossLootLeft(boss)
+    local k = kills[boss]
+    local out = {}
+    if not k then return out end
+    for key, left in pairs(k.left) do if left then out[#out + 1] = key end end
+    table.sort(out)
+    return out
+end
+
+local function Say(text, r, g, b)
+    MMT.Print("|cffffa020%s|r", text)
+    if M.db.blRaid and RaidNotice_AddMessage and RaidWarningFrame then
+        pcall(RaidNotice_AddMessage, RaidWarningFrame, text, { r = r, g = g, b = b })
+    end
+    if M.db.blSound and PlaySound then pcall(PlaySound, RAID_WARNING_SOUND or 8959, "Master") end
+    bls.shown = bls.shown + 1
+end
+
+local function Remind(boss)
+    local k = kills[boss]
+    if not k or k.done or not ShowsHere() then return end
+    local list = mod.BossLootLeft(boss)
+    if #list == 0 then return end
+    local names = {}
+    for i, key in ipairs(list) do names[i] = Who(key) end
+    Say(("Loot %s: %s %s not looted it yet."):format(boss, table.concat(names, ", "), #names == 1 and "has" or "have"), 1, 0.63, 0.13)
+    k.said = true
+end
+mod.BossLootRemind = Remind
+
+OnReport = function(key, _, body)
+    local boss, left = body:match("^(.*):([01])$")
+    if not boss then return end
+    boss = mod.Unesc(boss)
+    bls.got = bls.got + 1
+    local now = GetTime()
+    for b, k in pairs(kills) do if now - k.at > KEEP then kills[b] = nil end end
+    local k = kills[boss]
+    if not k or k.done then
+        if left ~= "1" then return end   -- a boss starts with someone who has loot on it
+        k = { at = now, left = {} }
+        kills[boss] = k
+        -- the first reminder a little after the kill (time to loot), then every blRepeat s
+        local first = tonumber(M.db.blFirst) or 15
+        C_Timer.After(first, function() Remind(boss) end)
+        local again = tonumber(M.db.blRepeat) or 0
+        if again > 0 then
+            local n = 0
+            local function Tick()
+                n = n + 1
+                if not kills[boss] or kills[boss] ~= k or k.done or first + n * again > KEEP then return end
+                Remind(boss)
+                C_Timer.After(again, Tick)
+            end
+            C_Timer.After(first + again, Tick)
+        end
+    end
+    k.left[key] = left == "1"
+    if #mod.BossLootLeft(boss) == 0 then
+        k.done = true
+        if k.said and ShowsHere() then Say(("Everyone has looted %s."):format(boss), 0.4, 1, 0.4) end
+    end
+end
+
+F = mod.Feature({
+    key = "bossLoot", icon = "INV_Misc_Bag_10_Black", slash = "bossloot", title = "Boss loot reminder", tabText = "Boss loot",
+    checkText = "Remind me until the whole team has looted a boss",
+    tip = "After a dungeon or raid boss dies, the FTL leader (or everyone, see below) is told who of the team still has loot on its corpse - again every so often until all of them have looted it.",
+    notes = {
+        "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
+        "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
+        "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
+    },
+    tags = { QBLK = OnReport },
+    OnEnable = function()
+        if not F.ticker and C_Timer and C_Timer.NewTicker then
+            F.ticker = C_Timer.NewTicker(CHECK_EVERY, function() if next(mine) then CheckMine() end end)
+        end
+    end,
+    OnDisable = function()
+        if F.ticker then F.ticker:Cancel(); F.ticker = nil end
+        encounter = nil
+        wipe(mine)
+    end,
+    Page = function(ui)
+        ui.Cycle("First reminder after", { { value = 5, text = "5 seconds" }, { value = 15, text = "15 seconds" },
+            { value = 30, text = "30 seconds" }, { value = 60, text = "1 minute" } }, "blFirst")
+        ui.Cycle("Then again every", { { value = 0, text = "Only once" }, { value = 20, text = "20 seconds" },
+            { value = 30, text = "30 seconds" }, { value = 60, text = "1 minute" } }, "blRepeat")
+        ui.Cycle("Show the reminder", { { value = "LEADER", text = "Only on the FTL leader" },
+            { value = "ALL", text = "On every character" }, { value = "OFF", text = "Not on this character" } }, "blShow")
+        ui.Check("Raid warning text", "blRaid", "The reminder in the middle of the screen, like a raid warning.")
+        ui.Check("Sound", "blSound", "The raid warning sound with each reminder.")
+    end,
+    Report = function(add)
+        local n = 0
+        for _ in pairs(mine) do n = n + 1 end
+        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
+            bls.shown, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
+        for boss, k in pairs(kills) do
+            local list = mod.BossLootLeft(boss)
+            add(("  %s: %ds ago, left: %s%s"):format(boss, GetTime() - k.at, #list > 0 and table.concat(list, ", ") or "nobody", k.done and " (done)" or ""))
+        end
+    end,
+})
+
+-- for the tests
+mod.BossLoot = { mine = mine, kills = kills, OnReport = function(...) return OnReport(...) end, OnEncounterEnd = OnEncounterEnd,
+    Encounter = function() return encounter end }
