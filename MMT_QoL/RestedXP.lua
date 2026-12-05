@@ -634,6 +634,16 @@ F = mod.Feature({
         ui.Button("Go on now", function() F.commands.go() end, "Lets the step and objectives you're waiting on go now (/mmtqol rxp go).")
         ui.Check("Party steps in the guide window", "rxPartyStrip", "RestedXP's Active Party Steps window stays hidden: a slim row of the party's names hangs on the guide window, each with the step they are on (green: yours, yellow: another). Hover a name for their steps beside the guide window; click to keep it open. Off: RestedXP's own window. Needs RestedXP's \"Active Party Steps\" on.",
             function(v) if v then mod.RxpPartyHook() mod.RxpPartyRefresh() else mod.RxpPartyOff() end end)
+        -- RestedXP's own switch (its window's X turns it off): without it there are no party steps
+        F.partyWarn = ui.Note("RestedXP's Active Party Steps are off (its window's X switches them off), so the strip has nothing to show.")
+        F.partyWarn:SetTextColor(1, 0.6, 0.2)
+        F.partyFix = ui.Button("Turn RestedXP's party steps on (reloads)", function()
+            local a = rawget(_G, "RXP")
+            if a and a.settings and a.settings.profile then
+                a.settings.profile.enableV2ActivePartyStepsFrame = true
+                ReloadUI()
+            end
+        end, "Switches RestedXP's \"Enable Active Party Step v2\" back on and reloads the UI (RestedXP needs one).")
         ui.Button("Send my RestedXP layout to the team", function()
             local ok, text = mod.SendRxpLayout(M.db.rxLayoutAll)
             MMT.Print("Quality of life: %s", tostring(text))
@@ -661,6 +671,11 @@ mod.RxpFeature = F
 -- settings page refresh: the Quest Tracker note
 function F.Refresh()
     if F.qtWarn then F.qtWarn:SetShown(M.db.rxCount ~= "OFF" and QuestData() == nil) end
+    local a = rawget(_G, "RXP")
+    local off = M.db.rxPartyStrip ~= false and type(a) == "table" and a.settings and a.settings.profile
+        and a.settings.profile.enableV2ActivePartyStepsFrame == false or false
+    if F.partyWarn then F.partyWarn:SetShown(off) end
+    if F.partyFix then F.partyFix:SetShown(off) end
 end
 
 F.commands = {
