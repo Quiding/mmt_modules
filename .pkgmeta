@@ -10,7 +10,6 @@ move-folders:
   QMMTModules/MMT_PawnCompare: MMT_PawnCompare
   QMMTModules/MMT_TeamGear: MMT_TeamGear
   QMMTModules/MMT_TeamInventory: MMT_TeamInventory
-  QMMTModules/MMT_Whispers: MMT_Whispers
   QMMTModules/MMT_QoL: MMT_QoL
   QMMTModules/MMT_qStyles: MMT_qStyles
   QMMTModules/MMT_DisenchantLoot: MMT_DisenchantLoot

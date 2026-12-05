@@ -115,6 +115,15 @@ mod.JunkSlots = JunkSlots
 
 local function SellRun(total)
     if not (merchantOpen and M.enabled and M.db.sellOn and M.db.junkOn) then return end
+    -- MMT 1.4.0: Alt + selling an item by hand makes the whole team sell it (core option
+    -- merchant.altSell); a sale of ours while Alt is held would look like one to the core:
+    -- wait until Alt is up (for up to 30 seconds)
+    if IsAltKeyDown and IsAltKeyDown() then
+        total.waits = (total.waits or 0) + 1
+        if total.waits < 100 then C_Timer.After(INTERVAL, function() SellRun(total) end)
+        else M:Debug("Alt held for 30 s at the vendor: junk not sold") end
+        return
+    end
     local list = JunkSlots()
     if #list == 0 then
         if total.count > 0 then

@@ -232,6 +232,12 @@ print(lua.eval(r'''function(m)
   check("QoL's taken prices count", m.Stale(), false)
   m.M.store.priceTime = CLOCK; MMT_MODULES.QoL = nil; INGROUP, LEADER = false, false
 
+  -- Alt held (the core's Alt-sell would send each sale to the team): nothing sold
+  local altDown = IsAltKeyDown
+  IsAltKeyDown = function() return true end
+  EVENTS.MERCHANT_SHOW()
+  check("Alt held: not sold", BAGS[0][1].sold, nil)
+  IsAltKeyDown = altDown
   -- sold at a vendor, only ours
   EVENTS.MERCHANT_SHOW()
   check("sold the junk", BAGS[0][1].sold, true)

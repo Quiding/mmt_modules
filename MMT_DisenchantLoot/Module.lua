@@ -31,7 +31,7 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "0.1.8"
+mod.VERSION = "0.1.9"
 
 local M = MMT.NewModule({
     name = "DisenchantLoot",

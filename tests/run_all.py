@@ -7,7 +7,7 @@ Run:         python tests/run_all.py        (from the repo root, D:/Games/MMT-mo
 import glob, os, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ours = ["MMT_PawnCompare", "MMT_CooldownTimers", "MMT_BuffTimers", "MMT_Totems", "MMT_Whispers", "MMT_TeamGear", "MMT_TeamInventory", "MMT_QoL", "MMT_qStyles"]
+ours = ["MMT_PawnCompare", "MMT_CooldownTimers", "MMT_BuffTimers", "MMT_Totems", "MMT_TeamGear", "MMT_TeamInventory", "MMT_QoL", "MMT_qStyles"]
 
 from luaparser import ast
 bad = 0

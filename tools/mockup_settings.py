@@ -249,7 +249,7 @@ def py(v):
 
 
 FOLDERS = ["MMT_CooldownTimers", "MMT_BuffTimers", "MMT_Totems", "MMT_PawnCompare", "MMT_TeamGear",
-           "MMT_TeamInventory", "MMT_Whispers", "MMT_QoL", "MMT_qStyles"]
+           "MMT_TeamInventory", "MMT_QoL", "MMT_qStyles"]
 
 
 def build(folder):

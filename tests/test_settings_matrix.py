@@ -216,7 +216,7 @@ function MMT.ModuleActive() return false end
 MMTDB = {}
 '''
 for alone in (False, True):
-  for folder in ["MMT_PawnCompare", "MMT_CooldownTimers", "MMT_BuffTimers", "MMT_Totems", "MMT_Whispers", "MMT_TeamGear", "MMT_TeamInventory", "MMT_QoL", "MMT_qStyles"]:
+  for folder in ["MMT_PawnCompare", "MMT_CooldownTimers", "MMT_BuffTimers", "MMT_Totems", "MMT_TeamGear", "MMT_TeamInventory", "MMT_QoL", "MMT_qStyles"]:
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
     lua.execute(EXTRA)
