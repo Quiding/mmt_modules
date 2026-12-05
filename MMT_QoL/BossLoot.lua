@@ -6,12 +6,16 @@
 -- asks the game whether that corpse still has loot for it (CanLootUnit), right after
 -- the fight, after each loot window and every few seconds, and tells the team when the
 -- answer changes:
---   QBLK:<boss>:<1|0>       1 = loot left for me on it, 0 = nothing (looted, or none for me)
+--   QBLK:<boss>:<1|0>[:RQ]  1 = loot left for me on it, 0 = nothing (looted, or none for me);
+--                           R = a Tarnished Undermine Real among it, Q = a quest item
+--                           (both seen in my own loot window - also with personal loot)
 -- The character that shows the reminders (the FTL leader, else the group leader; or
 -- every character, see the options) collects the answers per boss. A little after
 -- the kill, and again every so often, it says who still has loot on it - chat line,
 -- raid warning text and sound - until all are done (then once "everyone has looted").
--- A boss nobody reported loot on (a wipe, nothing to loot) says nothing.
+-- A boss nobody reported loot on (a wipe, nothing to loot) says nothing. Who left a
+-- Tarnished Undermine Real or a quest item on it is named with it (known once they
+-- opened the loot). Only encounter bosses count: a dead quest mob outside never does.
 
 local _, mod = ...
 local MMT = MMT
@@ -20,7 +24,7 @@ local M = mod.M
 local F
 local CHECK_EVERY = 3        -- s: my corpse check while a boss has loot for me
 local KEEP = 300             -- s: a boss is watched this long after the kill
-local bls = { kills = 0, sent = 0, got = 0, shown = 0 }
+local bls = { kills = 0, sent = 0, got = 0, shown = 0, reals = 0, quests = 0 }
 mod.bls = bls
 
 local function Safe(fn, ...)
@@ -34,7 +38,8 @@ end
 -- My side: the boss corpses and whether they have loot for me
 ---------------------------------------------------------------------------
 local encounter = nil        -- { name, guids = { [guid] = name } } while a fight runs
-local mine = {}              -- [boss name] = { guids = {...}, left = bool|nil, at = GetTime(), sentLeft }
+local mine = {}              -- [boss name] = { guids = {...}, left = bool|nil, flags = "R"|"Q"|"RQ"|"", at = GetTime(), sentLeft, sentFlags }
+local REAL = "undermine real"   -- (in the item's name: "Tarnished Undermine Real")
 
 local function InInstance()
     if not IsInInstance then return false end
@@ -72,14 +77,64 @@ local OnReport   -- (below)
 
 local function SendState(boss, rec)
     local left = LootLeft(rec)
-    if left == nil or left == rec.left then return end
+    if left == nil then return end
+    local flags = left and rec.flags or ""
+    if left == rec.left and flags == (rec.sentFlags or "") then return end
     rec.left = left
     if left then rec.sentLeft = true end
     if not left and not rec.sentLeft then return end   -- never had loot here: nothing to say
-    MMT.SendToTeam(("QBLK:%s:%d"):format(mod.Esc(boss), left and 1 or 0), true)
+    rec.sentFlags = flags
+    local body = ("%s:%d%s"):format(mod.Esc(boss), left and 1 or 0, flags ~= "" and ":" .. flags or "")
+    MMT.SendToTeam("QBLK:" .. body, true)
     bls.sent = bls.sent + 1
-    OnReport(MMT.PlayerFull(), nil, ("%s:%d"):format(mod.Esc(boss), left and 1 or 0))   -- (our own answer, too)
+    OnReport(MMT.PlayerFull(), nil, body)   -- (our own answer, too)
 end
+
+-- the open loot window: a Tarnished Undermine Real / a quest item in it, from one of the watched corpses?
+local function Slot(i)
+    local link = Safe(GetLootSlotLink, i)
+    local name = type(link) == "string" and link:match("%[(.-)%]") or nil
+    local quest = false
+    if GetLootSlotInfo then
+        local ok, _, n, _, _, _, _, isQuest, questID = pcall(GetLootSlotInfo, i)
+        if ok then
+            if not name and type(n) == "string" and not MMT.IsSecret(n) then name = n end
+            quest = (isQuest == true and not MMT.IsSecret(isQuest)) or (type(questID) == "number" and questID > 0 and not MMT.IsSecret(questID))
+        end
+    end
+    return name, quest
+end
+
+local function ScanLoot()
+    if not next(mine) or not GetNumLootItems then return end
+    local n = Safe(GetNumLootItems) or 0
+    local seen = {}     -- [rec] = { real, quest }
+    for i = 1, n do
+        local name, quest = Slot(i)
+        local real = type(name) == "string" and name:lower():find(REAL, 1, true) ~= nil
+        local src = GetLootSourceInfo and { pcall(GetLootSourceInfo, i) } or {}
+        for s = 2, #src, 2 do
+            local guid = src[s]
+            if type(guid) == "string" and not MMT.IsSecret(guid) then
+                for _, rec in pairs(mine) do
+                    if rec.guids[guid] then
+                        local f = seen[rec] or {}
+                        seen[rec] = f
+                        f.real = f.real or real
+                        f.quest = f.quest or quest
+                    end
+                end
+            end
+        end
+    end
+    for rec, f in pairs(seen) do
+        local flags = (f.real and "R" or "") .. (f.quest and "Q" or "")
+        if f.real and not (rec.flags or ""):find("R") then bls.reals = bls.reals + 1 end
+        if f.quest and not (rec.flags or ""):find("Q") then bls.quests = bls.quests + 1 end
+        rec.flags = flags
+    end
+end
+mod.BossLootScan = ScanLoot
 
 local function CheckMine()
     local now = GetTime()
@@ -117,12 +172,14 @@ M:On("ENCOUNTER_END", function(...) local ok, err = pcall(OnEncounterEnd, ...) i
 M:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function() for i = 1, 5 do Remember("boss" .. i) end end)
 M:On("PLAYER_TARGET_CHANGED", function() Remember("target") end)
 M:On("UPDATE_MOUSEOVER_UNIT", function() Remember("mouseover") end)
+M:On("LOOT_OPENED", function() if next(mine) then pcall(ScanLoot) end end)
+M:On("LOOT_SLOT_CLEARED", function() if next(mine) then pcall(ScanLoot) end end)
 M:On("LOOT_CLOSED", function() if next(mine) then C_Timer.After(0.5, CheckMine) end end)
 
 ---------------------------------------------------------------------------
 -- The reminder (on the leader, or everyone)
 ---------------------------------------------------------------------------
-local kills = {}             -- [boss] = { at, left = { [key] = true|false }, said, done }
+local kills = {}             -- [boss] = { at, left = { [key] = true|false }, real = { [key] = true }, quest = { [key] = true }, said, done }
 
 local function ShowsHere()
     local where = M.db.blShow
@@ -161,15 +218,30 @@ local function Remind(boss)
     if not k or k.done or not ShowsHere() then return end
     local list = mod.BossLootLeft(boss)
     if #list == 0 then return end
-    local names = {}
-    for i, key in ipairs(list) do names[i] = Who(key) end
-    Say(("Loot %s: %s %s not looted it yet."):format(boss, table.concat(names, ", "), #names == 1 and "has" or "have"), 1, 0.63, 0.13)
+    local names, reals, quests = {}, {}, {}
+    for _, key in ipairs(list) do
+        if k.real[key] then reals[#reals + 1] = Who(key) end
+        if k.quest[key] then quests[#quests + 1] = Who(key) end
+        if not k.real[key] and not k.quest[key] then names[#names + 1] = Who(key) end
+    end
+    if #reals > 0 then
+        Say(("Loot %s: %s %s a Tarnished Undermine Real on it!"):format(boss, table.concat(reals, ", "),
+            #reals == 1 and "still has" or "still have"), 1, 0.82, 0)
+    end
+    if #quests > 0 then
+        Say(("Loot %s: %s %s a quest item on it!"):format(boss, table.concat(quests, ", "),
+            #quests == 1 and "still has" or "still have"), 1, 1, 0.3)
+    end
+    if #names > 0 then
+        Say(("Loot %s: %s %s not looted it yet."):format(boss, table.concat(names, ", "), #names == 1 and "has" or "have"), 1, 0.63, 0.13)
+    end
     k.said = true
 end
 mod.BossLootRemind = Remind
 
 OnReport = function(key, _, body)
-    local boss, left = body:match("^(.*):([01])$")
+    local boss, left, flags = body:match("^(.*):([01]):([RQ]+)$")
+    if not boss then boss, left = body:match("^(.*):([01])$") end
     if not boss then return end
     boss = mod.Unesc(boss)
     bls.got = bls.got + 1
@@ -178,7 +250,7 @@ OnReport = function(key, _, body)
     local k = kills[boss]
     if not k or k.done then
         if left ~= "1" then return end   -- a boss starts with someone who has loot on it
-        k = { at = now, left = {} }
+        k = { at = now, left = {}, real = {}, quest = {} }
         kills[boss] = k
         -- the first reminder a little after the kill (time to loot), then every blRepeat s
         local first = tonumber(M.db.blFirst) or 15
@@ -196,6 +268,8 @@ OnReport = function(key, _, body)
         end
     end
     k.left[key] = left == "1"
+    k.real[key] = left == "1" and flags and flags:find("R") and true or nil
+    k.quest[key] = left == "1" and flags and flags:find("Q") and true or nil
     if #mod.BossLootLeft(boss) == 0 then
         k.done = true
         if k.said and ShowsHere() then Say(("Everyone has looted %s."):format(boss), 0.4, 1, 0.4) end
@@ -209,6 +283,7 @@ F = mod.Feature({
     notes = {
         "Each character with this on watches the boss it fought: during the fight it learns which creature the boss is (the game's boss frames, or the boss as target or under the mouse), and after the kill it asks the game whether that corpse still has loot for it - after each loot window and every few seconds - and tells the team.",
         "The reminder names everyone who still has loot on it: a chat line, raid warning text and sound, a little after the kill and then again (see below), for up to 5 minutes. Once all of them are done: \"Everyone has looted ...\". A boss nobody has loot on (a wipe, nothing for anyone) gives no reminder.",
+        "A Tarnished Undermine Real or a quest item is named on its own: once a character has opened the boss's loot and left it in there, the reminder says so (\"... still has a Tarnished Undermine Real on it!\", \"... still has a quest item on it!\"). This also works with personal loot - each character tells about its own loot window. Only the encounter's boss counts, never other dead quest mobs.",
         "Only team members with this module and this part on count - one without it is never named. It works for bosses of the game's dungeon and raid encounters (with a boss fight start and end).",
     },
     tags = { QBLK = OnReport },
@@ -235,10 +310,13 @@ F = mod.Feature({
     Report = function(add)
         local n = 0
         for _ in pairs(mine) do n = n + 1 end
-        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
-            bls.shown, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
+        add(("Boss loot: kills=%d watching=%d sent=%d got=%d shown=%d reals=%d quests=%d showsHere=%s encounter=%s CanLootUnit=%s"):format(bls.kills, n, bls.sent, bls.got,
+            bls.shown, bls.reals, bls.quests, tostring(ShowsHere()), encounter and tostring(encounter.name) or "-", tostring(type(CanLootUnit) == "function")))
         for boss, k in pairs(kills) do
             local list = mod.BossLootLeft(boss)
+            for i, key in ipairs(list) do
+                list[i] = key .. (k.real[key] and " (Real)" or "") .. (k.quest[key] and " (quest)" or "")
+            end
             add(("  %s: %ds ago, left: %s%s"):format(boss, GetTime() - k.at, #list > 0 and table.concat(list, ", ") or "nobody", k.done and " (done)" or ""))
         end
     end,

@@ -1762,3 +1762,64 @@ run(A, amod, r"""function(m)
   m.M.db.blShow = "LEADER"
   return "boss loot: corpse watched, reminder, everyone looted"
 end""")
+
+# boss loot: a Tarnished Undermine Real left in my loot window is sent (":R") and named
+run(A, amod, r"""function(m)
+  local B = m.BossLoot
+  local save = { IsInInstance = IsInInstance, UnitGUID = UnitGUID, UnitName = UnitName, CanLootUnit = CanLootUnit,
+    IsInGroup = IsInGroup, GetNumLootItems = GetNumLootItems, GetLootSlotLink = GetLootSlotLink, GetLootSourceInfo = GetLootSourceInfo, GetLootSlotInfo = GetLootSlotInfo }
+  m.M.db.bossLoot = true
+  MMT.PlayerFull = MMT.PlayerFull or function() return ME end
+  m.M.db.blShow = "ALL"
+  local after, timers = C_Timer.After, {}
+  C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
+  local function RunTimers() local n = 0 while #timers > 0 and n < 50 do n = n + 1 table.remove(timers, 1)() end end
+  local G = "Creature-0-1-2-3-9999-0001"
+  local SLOTS = { "|cffffffff|Hitem:1:::|h[Linen Cloth]|h|r", "|cff0070dd|Hitem:2:::|h[Tarnished Undermine Real]|h|r", "|cffffffff|Hitem:3:::|h[Head of the Trade Prince]|h|r" }
+  IsInInstance = function() return true, "raid" end
+  UnitGUID = function(u) if u == "target" then return G end end
+  local realName = UnitName
+  UnitName = function(u) if u == "target" then return "Gallywix" end return realName(u) end
+  CanLootUnit = function() return true end
+  IsInGroup = function() return false end
+  GetNumLootItems = function() return #SLOTS end
+  GetLootSlotLink = function(i) return SLOTS[i] end
+  GetLootSourceInfo = function() return G, 1 end
+  GetLootSlotInfo = function(i) local q = SLOTS[i] and SLOTS[i]:find("Head of", 1, true) ~= nil return nil, nil, 1, nil, 1, false, q, q and 1234 or nil end
+  EVENTS.ENCOUNTER_START(2, "Gallywix")
+  EVENTS.PLAYER_TARGET_CHANGED()
+  SENT, PRINTS = {}, {}
+  EVENTS.ENCOUNTER_END(2, "Gallywix", 1, 5, 1)
+  RunTimers()
+  assert(SENT[#SENT] == "QBLK:Gallywix:1", "sent: " .. tostring(SENT[#SENT]))
+  -- I open the loot, take the cloth, leave the Real
+  EVENTS.LOOT_OPENED()
+  table.remove(SLOTS, 1)
+  EVENTS.LOOT_SLOT_CLEARED(1)
+  EVENTS.LOOT_CLOSED()
+  RunTimers()
+  assert(SENT[#SENT] == "QBLK:Gallywix:1:RQ", "real/quest not sent: " .. tostring(SENT[#SENT]))
+  B.OnReport("Bob-Realm", nil, "Gallywix:1")
+  PRINTS = {}
+  m.BossLootRemind("Gallywix")
+  local real, plain, quest = false, false, false
+  for _, p in ipairs(PRINTS) do
+    if p:find("Tarnished Undermine Real on it!", 1, true) and not p:find("Bob", 1, true) then real = true end
+    if p:find("Bob has not looted it yet", 1, true) then plain = true end
+    if p:find("still has a quest item on it!", 1, true) and not p:find("Bob", 1, true) then quest = true end
+  end
+  assert(real and plain and quest, "reminder lines: " .. table.concat(PRINTS, " / "))
+  -- I take the Real too: corpse empty, 0 without R
+  SLOTS = {}
+  CanLootUnit = function() return false end
+  EVENTS.LOOT_OPENED()
+  EVENTS.LOOT_CLOSED()
+  RunTimers()
+  assert(SENT[#SENT] == "QBLK:Gallywix:0", "looted: " .. tostring(SENT[#SENT]))
+  assert(not B.kills["Gallywix"].real[ME] and not B.kills["Gallywix"].quest[ME], "real/quest cleared")
+  for k, v in pairs(save) do _G[k] = v end
+  C_Timer.After = after
+  m.M.db.bossLoot = false
+  m.M.db.blShow = "LEADER"
+  return "boss loot: Undermine Real and quest item named"
+end""")
