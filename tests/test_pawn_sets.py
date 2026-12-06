@@ -71,7 +71,7 @@ C_Timer = { After = function(_, fn) fn() end }
 mod = lua.eval(r'''function()
   local m = {}
   ON, LISTEN, BEAT = {}, {}, {}
-  m.M = { enabled = true, db = { lootByUpgrade = true, lootMinGain = 1, lootScale = {}, compareSet = {}, setScale = {} },
+  m.M = { enabled = true, db = { lootByUpgrade = true, lootMinGain = 1, lootScale = {}, compareSet = {}, scaleSet = {}, allScales = true },
     store = {}, Debug = function() end,
     On = function(_, e, fn) ON[e] = ON[e] or {}; table.insert(ON[e], fn) end,
     Listen = function(_, e, fn) LISTEN[e] = LISTEN[e] or {}; table.insert(LISTEN[e], fn) end,
@@ -108,8 +108,9 @@ print(lua.eval(r'''function(m)
   check("no sets: none known", #m.SetsOf("Me-R"), 0)
   check("no sets: no heartbeat hash", BEAT.pcq(), nil)
   check("default: worn chest", m.CompareLink("Me-R", 5), WORN[5])
-  check("default: no set scale", m.SetScale("Me-R"), nil)
-  check("default: all scales", #m.ScalesFor("Me-R", SCALES["Me-R"]), 2)
+  check("default: one comparison", #m.Comparisons("Me-R", SCALES["Me-R"]), 1)
+  check("default: against what is worn", m.Comparisons("Me-R", SCALES["Me-R"])[1].set, false)
+  check("default: all scales", #m.Comparisons("Me-R", SCALES["Me-R"])[1].scales, 2)
 
   -- sets from the game: location in the bags, worn ring, an ignored slot, a moved item
   SETS[1] = { name = "Caster", worn = false,
@@ -138,19 +139,6 @@ print(lua.eval(r'''function(m)
   check("location data: bag item", m.SetsOf("Me-R")[2].items[5], "103")
   EquipmentManager_GetLocationData = nil
 
-  -- the worn set's scale counts while no set is chosen to compare against
-  db.setScale["Me-R"] = { Tank = "Tank" }
-  check("worn set: tied scale", m.SetScale("Me-R"), tank)
-  check("worn set: tooltips show only it", #m.ScalesFor("Me-R", SCALES["Me-R"]), 1)
-  check("worn set: still compared to what is worn", m.CompareLink("Me-R", 5), WORN[5])
-  check("loot judged by the tied scale", m.LootScale("Me-R"), tank)
-  db.lootScale["Me-R"] = "Frost"
-  check("tied scale beats the loot tab's choice", m.LootScale("Me-R"), tank)
-  db.setScale["Me-R"] = { Tank = "Gone" }
-  check("tied scale that no longer exists: loot tab's", m.LootScale("Me-R"), frost)
-  db.setScale["Me-R"] = {}
-  db.lootScale["Me-R"] = nil
-
   -- compare against a set
   db.compareSet["Me-R"] = "Caster"
   check("set item instead of the worn one", m.CompareLink("Me-R", 5), "item:102:1234:::::::60")
@@ -164,17 +152,11 @@ print(lua.eval(r'''function(m)
   db.compareSet["Me-R"] = "No such set"
   check("set gone: worn", m.CompareLink("Me-R", 5), WORN[5])
   db.compareSet["Me-R"] = "Caster"
-  -- the compared set's scale wins over the worn set's
-  db.setScale["Me-R"] = { Caster = "Frost", Tank = "Tank" }
-  local sc, set = m.SetScale("Me-R")
-  check("compare set's scale", sc, frost)
-  check("active set", set.name, "Caster")
 
   -- loot ranking uses the set: 100 (Int 10) is a downgrade against the set's 102 (Int 20)
   local list = m.LootRanking("item:100", { "Me-R" })
   check("loot: no upgrade against the set", list[1].counts, false)
   db.compareSet["Me-R"] = nil
-  db.setScale["Me-R"] = nil
   list = m.LootRanking("item:100", { "Me-R" })
   check("loot: upgrade against the worn chest", list[1].counts, true)
 
@@ -209,10 +191,10 @@ print(lua.eval(r'''function(m)
   check("Alt: worn chest by default", m.CompareLink("Alt-R", 5), "item:100")
   db.compareSet["Alt-R"] = "Healing gear"
   check("Alt: the set's chest", m.CompareLink("Alt-R", 5), "item:102:55")
-  db.setScale["Alt-R"] = { Shadow = "Shadow" }
+  db.scaleSet["Alt-R"] = { Shadow = "Shadow" }
   db.compareSet["Alt-R"] = nil
-  check("Alt: worn set's scale", m.SetScale("Alt-R").name, "Shadow")
-  check("Alt: loot by it", m.LootScale("Alt-R").name, "Shadow")
+  check("Alt: Shadow scale against the set Shadow", m.ScaleSet("Alt-R", "Shadow").name, "Shadow")
+  check("Alt: Holy as the character (worn)", m.ScaleSet("Alt-R", "Holy"), false)
 
   -- a changed hash: asked again (the choice for Alt is in use)
   SENT = {}
@@ -226,36 +208,48 @@ print(lua.eval(r'''function(m)
   check("sent our sets", #SENT >= 1 and SENT[1].msg:match("^PCMP_Q:") ~= nil, true)
   check("to the one who asked", SENT[1].to, "Alt")
 
-  -- every set: one comparison per set, each with its tied scale; loot by the best of them
-  db.compareSet["Me-R"] = m.EVERY_SET
-  db.setScale["Me-R"] = { Caster = "Frost", Tank = "Tank" }
-  check("every set: no single compare set", m.CompareSet("Me-R"), nil)
+  -- a set per scale: Frost against what is worn, Tank against the set Tank (as asked:
+  -- Enhancement against the gear worn, Restoration against the set Heal)
+  db.scaleSet["Me-R"] = { Frost = "", Tank = "Tank" }
   local comps = m.Comparisons("Me-R", SCALES["Me-R"])
-  check("every set: one per set", #comps, 2)
-  check("every set: Caster with Frost", comps[1].set.name .. ":" .. comps[1].scales[1].name, "Caster:Frost")
-  check("every set: Tank with Tank", comps[2].set.name .. ":" .. comps[2].scales[1].name, "Tank:Tank")
-  check("every set: Caster's chest", m.CompareLink("Me-R", 5, comps[1].set), "item:102:1234:::::::60")
-  check("every set: Tank's chest", m.CompareLink("Me-R", 5, comps[2].set), "item:103")
-  check("every set: no set given = worn", m.CompareLink("Me-R", 5), WORN[5])
-  -- 103 (Sta 20) vs Caster 102 (Int 20, Frost): -100%; vs Tank's 103 itself: 0 -> nothing counts
-  ITEMS[104] = { "INVTYPE_CHEST", 4, 1, 1, { Stamina = 30 } }   -- Tank: 20 -> 30 = +50%
-  local u = m.LootUpgrade("Me-R", "item:104", "INVTYPE_CHEST", ITEMS[104][5])
-  check("every set: best set wins", u.set.name, "Tank")
-  check("every set: its scale", u.scale.name, "Tank")
-  check("every set: percent", math.floor(u.pct + 0.5), 50)
-  check("every set: text names the set", m.UpgradeText(u), "+50% Tank (Tank)")
-  u = m.LootUpgrade("Me-R", "item:100", "INVTYPE_CHEST", ITEMS[100][5])
-  -- Int 10: Caster (Frost) 20 -> 10 = -50%, Tank (Tank) 20 -> 1 = -95%: the smaller loss
-  check("every set: no upgrade anywhere, best of them", u.set.name, "Caster")
-  -- a set without a tied scale: the loot tab's scale
-  db.setScale["Me-R"] = { Tank = "Tank" }
-  db.lootScale["Me-R"] = "Frost"
+  check("per scale: two comparisons", #comps, 2)
+  check("per scale: Frost against what is worn", comps[1].set, false)
+  check("per scale: only Frost there", #comps[1].scales .. comps[1].scales[1].name, "1Frost")
+  check("per scale: Tank against the set Tank", comps[2].set.name .. ":" .. comps[2].scales[1].name, "Tank:Tank")
+  check("per scale: worn = worn chest", m.CompareLink("Me-R", 5, false), WORN[5])
+  check("per scale: Tank's chest", m.CompareLink("Me-R", 5, comps[2].set), "item:103")
+  -- "what is worn" for a scale beats the character's set
+  db.compareSet["Me-R"] = "Caster"
+  check("worn beats the character's set", m.ScaleSet("Me-R", "Frost"), false)
+  check("character's set for a scale without a choice", (function() db.scaleSet["Me-R"] = { Tank = "Tank" }; return m.ScaleSet("Me-R", "Frost").name end)(), "Caster")
   comps = m.Comparisons("Me-R", SCALES["Me-R"])
-  check("untied set: all scales in tooltips", #comps[1].scales, 2)
-  u = m.LootUpgrade("Me-R", "item:102", "INVTYPE_CHEST", ITEMS[102][5])
-  check("untied set: loot tab's scale", u.scale.name, "Frost")
-  db.compareSet["Me-R"], db.setScale["Me-R"], db.lootScale["Me-R"] = nil, nil, nil
-  check("off again: one comparison, worn", m.Comparisons("Me-R", SCALES["Me-R"])[1].set, nil)
+  check("Caster for Frost, Tank for Tank", comps[1].set.name .. "," .. comps[2].set.name, "Caster,Tank")
+  -- both scales on the same set: one comparison
+  db.scaleSet["Me-R"] = { Tank = "Caster" }
+  check("same set: one comparison", #m.Comparisons("Me-R", SCALES["Me-R"]), 1)
+  -- a set that no longer exists: what is worn
+  db.scaleSet["Me-R"] = { Tank = "Gone" }
+  check("set gone: worn", m.ScaleSet("Me-R", "Tank"), false)
+  -- only the first scale without "every scale"
+  db.allScales = false
+  check("first scale only", #m.Comparisons("Me-R", SCALES["Me-R"])[1].scales, 1)
+  db.allScales = true
+  -- loot: the loot scale against its own choice
+  db.compareSet["Me-R"] = nil
+  db.scaleSet["Me-R"] = { Tank = "Tank" }
+  db.lootScale["Me-R"] = "Tank"
+  ITEMS[104] = { "INVTYPE_CHEST", 4, 1, 1, { Stamina = 30 } }   -- Tank set: 20 -> 30 = +50%
+  local u = m.LootUpgrade("Me-R", "item:104", "INVTYPE_CHEST", ITEMS[104][5])
+  check("loot: against the loot scale's set", u.set.name, "Tank")
+  check("loot: percent", math.floor(u.pct + 0.5), 50)
+  check("loot: text names the set", m.UpgradeText(u), "+50% Tank (Tank)")
+  db.scaleSet["Me-R"] = { Tank = "" }
+  db.compareSet["Me-R"] = "Caster"
+  u = m.LootUpgrade("Me-R", "item:104", "INVTYPE_CHEST", ITEMS[104][5])
+  check("loot: worn for the loot scale, not the character's set", u.set, nil)
+  check("loot: worn chest (Int 5 -> 0.5)", u.old, 0.5)
+  db.compareSet["Me-R"], db.scaleSet["Me-R"], db.lootScale["Me-R"] = nil, nil, nil
+  check("off again: one comparison, worn", m.Comparisons("Me-R", SCALES["Me-R"])[1].set, false)
 
   -- no Equipment Manager on the client: nothing breaks, nothing changes
   local C = C_EquipmentSet

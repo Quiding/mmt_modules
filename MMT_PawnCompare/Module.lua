@@ -7,8 +7,8 @@
 --   Scales.lua   reads this character's Pawn scales, syncs them with the team
 --                and keeps every member's scales in M.store (account-wide), so
 --                offline members and clients without Pawn can still compare.
---   Sets.lua     equipment sets: compare against a set instead of what is worn,
---                and a Pawn scale tied to a set; shared with the team.
+--   Sets.lua     equipment sets: compare a character, or one of their scales, against
+--                a set instead of what is worn; shared with the team.
 --   Score.lua    item stats (Pawn if loaded, else the game's item stats) and
 --                the scale value calculation.
 --   Tooltip.lua  adds the lines to Item Compare's tooltips.
@@ -44,7 +44,7 @@ local M = MMT.NewModule({
         bopChat = true,        -- after Loot Distribution's "... is BOP" line: who it is the biggest upgrade for (Loot.lua)
         lootScale = {},       -- [teamKey] = Pawn scale name that member's loot is judged by
         compareSet = {},      -- [teamKey] = equipment set name: compare against that set, not what is worn (Sets.lua)
-        setScale = {},        -- [teamKey] = { [set name] = Pawn scale name } used with that set
+        scaleSet = {},        -- [teamKey] = { [Pawn scale name] = set name, "" = what is worn } per scale
     },
     sync = true,              -- the core's "Sync to team" (nothing here is per client)
 })
@@ -80,6 +80,7 @@ local ticker
 
 M.OnEnable = function()
     mod.RegisterLoot()   -- in case Loot Distribution loaded after us
+    mod.CleanSetChoices()
     -- Pawn and the other modules need a moment after login
     C_Timer.After(3, function()
         if not M.enabled then return end

@@ -106,16 +106,15 @@ function mod.SetsPage(panel, status)
     local Tile, TILE_W, X2 = H.Tile, H.TILE_W, H.TILE_W + H.TILE_GAP
     local IN = TILE_W - 16
 
+    -- first: the entries above the sets
     local function SetChoices(key, first)
-        local list = { first }
+        local list = {}
+        for _, f in ipairs(first) do list[#list + 1] = f end
         local sets = mod.SetsOf(key)
         if not sets then
-            list[2] = { header = true, text = "sets not known yet" }
+            list[#list + 1] = { header = true, text = "sets not known yet" }
         elseif #sets == 0 then
-            list[2] = { header = true, text = "no equipment sets" }
-        end
-        if first and sets and #sets > 0 then
-            list[#list + 1] = { value = mod.EVERY_SET, text = "Every set" }
+            list[#list + 1] = { header = true, text = "no equipment sets" }
         end
         for _, s in ipairs(sets or {}) do
             list[#list + 1] = { value = s.name, text = s.name .. (s.worn and " (worn)" or "") }
@@ -124,12 +123,12 @@ function mod.SetsPage(panel, status)
     end
 
     local lt, L = Tile(panel, 0, 0, TILE_W, 300, "Compare Against", "Interface\\Icons\\INV_Chest_Chain_10")
-    L:Note("Upgrades (tooltips, Loot by Upgrade, the junk and bank checks) are measured against the chosen equipment set's item in that slot instead of what the character wears. \"Every set\": one line per set, each with its own scale (right); loot goes by the biggest upgrade of any set. A slot the set leaves empty or ignores, or an item of the set that can't be found: what is worn. The sets come from the game's Equipment Manager on each character and are shared with the team.")
+    L:Note("Upgrades (tooltips, Loot by Upgrade, the junk and bank checks) are measured against the chosen equipment set's item in that slot instead of what the character wears. A slot the set leaves empty or ignores, or an item of the set that can't be found: what is worn. One scale can have its own choice (right). The sets come from the game's Equipment Manager on each character and are shared with the team.")
     local members = MMT.SortedMembers()
     for i = 1, math.min(#members, 10) do
         local key = members[i]
         local cycle = L:Cycle(MMT.FirstName(key), function()
-            return SetChoices(key, { value = "", text = "What is worn" })
+            return SetChoices(key, { { value = "", text = "What is worn" } })
         end, function()
             return (M.db.compareSet or {})[key] or ""
         end, function(v)
@@ -141,46 +140,47 @@ function mod.SetsPage(panel, status)
     end
     if #members == 0 then L:Note("No team members yet.") end
 
-    local rt, R = Tile(panel, X2, 0, TILE_W, 300, "Scale per Set", "Interface\\Icons\\INV_Misc_Book_09")
-    R:Note("The Pawn scale used while a character is compared against a set, or while they wear it: tooltips show that scale alone, and Loot by Upgrade judges by it. Pick the character, the set, then the scale.")
-    local pick = { key = members[1], set = nil }
-    local function PickedSet()
-        if not pick.key then return nil end
-        for _, s in ipairs(mod.SetsOf(pick.key) or {}) do
-            if s.name == pick.set then return s.name end
+    local rt, R = Tile(panel, X2, 0, TILE_W, 300, "Set per Scale", "Interface\\Icons\\INV_Misc_Book_09")
+    R:Note("What one Pawn scale is compared against, whatever is chosen for the character on the left: e.g. Enhancement against what is worn and Restoration against the set \"Heal\". Each scale still shows once; Loot by Upgrade uses the choice of the loot scale. Pick the character, the scale, then what it is compared against.")
+    local pick = { key = members[1], scale = nil }
+    local function PickedScale()
+        local rec = pick.key and mod.ScalesOf(pick.key)
+        local first
+        for _, sc in ipairs(rec and rec.scales or {}) do
+            if sc.name == pick.scale then return sc.name end
+            first = first or sc.name
         end
-        local sets = mod.SetsOf(pick.key)
-        return sets and sets[1] and sets[1].name or nil
+        return first
     end
+    local DEFAULT = "="   -- as the character (left)
     R:Cycle("Character", function()
         local list = {}
         for _, key in ipairs(members) do list[#list + 1] = { value = key, text = MMT.FirstName(key) } end
         if #list == 0 then list[1] = { value = "", text = "no team members" } end
         return list
-    end, function() return pick.key or "" end, function(v) pick.key, pick.set = (v ~= "") and v or nil, nil end)
-    R:Cycle("Set", function()
-        local sets = pick.key and mod.SetsOf(pick.key)
-        local list = {}
-        for _, s in ipairs(sets or {}) do list[#list + 1] = { value = s.name, text = s.name .. (s.worn and " (worn)" or "") } end
-        if #list == 0 then list[1] = { value = "", text = sets and "no equipment sets" or "sets not known yet" } end
-        return list
-    end, function() return PickedSet() or "" end, function(v) pick.set = v end)
+    end, function() return pick.key or "" end, function(v) pick.key, pick.scale = (v ~= "") and v or nil, nil end)
     R:Cycle("Scale", function()
-        local list = { { value = "", text = "None (as before)" } }
         local rec = pick.key and mod.ScalesOf(pick.key)
+        local list = {}
         for _, sc in ipairs(rec and rec.scales or {}) do list[#list + 1] = { value = sc.name, text = sc.name } end
+        if #list == 0 then list[1] = { value = "", text = "no scales yet" } end
         return list
+    end, function() return PickedScale() or "" end, function(v) pick.scale = v end)
+    R:Cycle("Compare against", function()
+        return SetChoices(pick.key or "", { { value = DEFAULT, text = "As the character (left)" }, { value = "", text = "What is worn" } })
     end, function()
-        local set = PickedSet()
-        local t = pick.key and M.db.setScale and M.db.setScale[pick.key]
-        return set and t and t[set] or ""
+        local sc = PickedScale()
+        local t = pick.key and M.db.scaleSet and M.db.scaleSet[pick.key]
+        local v = sc and t and t[sc]
+        if v == nil then return DEFAULT end
+        return v
     end, function(v)
-        local set = PickedSet()
-        if not (pick.key and set) then return end
-        M.db.setScale = M.db.setScale or {}
-        local t = M.db.setScale[pick.key] or {}
-        t[set] = (v ~= "") and v or nil
-        M.db.setScale[pick.key] = next(t) and t or nil
+        local sc = PickedScale()
+        if not (pick.key and sc) then return end
+        M.db.scaleSet = M.db.scaleSet or {}
+        local t = M.db.scaleSet[pick.key] or {}
+        if v == DEFAULT then t[sc] = nil else t[sc] = v end
+        M.db.scaleSet[pick.key] = next(t) and t or nil
         if PawnResetTooltips then pcall(PawnResetTooltips) end
     end)
     local ties = UI.Label(rt, "")
@@ -193,12 +193,12 @@ function mod.SetsPage(panel, status)
     return function()
         local lines = {}
         for _, key in ipairs(members) do
-            for set, scale in pairs((M.db.setScale or {})[key] or {}) do
-                lines[#lines + 1] = ("%s: %s |cff888888->|r %s"):format(MMT.FirstName(key), set, scale)
+            for scale, set in pairs((M.db.scaleSet or {})[key] or {}) do
+                lines[#lines + 1] = ("%s: %s |cff888888against|r %s"):format(MMT.FirstName(key), scale, set ~= "" and set or "what is worn")
             end
         end
         table.sort(lines)
-        ties:SetText(#lines > 0 and table.concat(lines, "\n") or "|cff888888No scale tied to a set: the scales as before.|r")
+        ties:SetText(#lines > 0 and table.concat(lines, "\n") or "|cff888888No scale with its own choice: as the character.|r")
     end
 end
 
@@ -362,13 +362,12 @@ M.Report = function(_, add)
     end
     for _, key in ipairs(MMT.SortedMembers()) do
         local sets = mod.SetsOf(key)
-        local active, how = mod.ActiveSet(key)
-        local sc = mod.SetScale(key)
-        local names = {}
+        local names, per = {}, {}
         for _, s in ipairs(sets or {}) do names[#names + 1] = s.name .. (s.worn and "*" or "") end
-        add(("  sets %s: %s; compare=%s active=%s (%s) set scale=%s"):format(MMT.Repr(key),
+        for scale, set in pairs((M.db.scaleSet or {})[key] or {}) do per[#per + 1] = scale .. "=" .. (set ~= "" and set or "worn") end
+        add(("  sets %s: %s; compare=%s per scale: %s"):format(MMT.Repr(key),
             sets and table.concat(names, ", ") or "unknown", tostring((M.db.compareSet or {})[key]),
-            active and active.name or "-", tostring(how), sc and sc.name or "-"))
+            #per > 0 and table.concat(per, ", ") or "-"))
     end
     if mod.DeleteWaiting() > 0 then add(("scale change dialogs waiting: %d"):format(mod.DeleteWaiting())) end
 end

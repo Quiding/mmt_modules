@@ -144,18 +144,18 @@ print(lua.eval(r'''function(m)
   t:SetHyperlink("item:4680")
   t.header.text:SetText("Quiding")
   for _, l in ipairs(t.lines) do assert(not tostring(l):find("set Caster", 1, true), "no set for Quiding") end
-  -- every set: one block per set; a set without an item there uses the worn one
+  -- a scale per set: one block per set compared against; a set without an item there uses the worn one
   local other = { name = "Heal", items = {} }
   m.Comparisons = function(key, rec) return { { set = set, scales = rec.scales }, { set = other, scales = rec.scales } } end
   t:SetOwner(nil, "ANCHOR_NONE")
   t:SetHyperlink("item:4680")
   t.header.text:SetText("Bob")
   local all = table.concat(t.lines, " | ")
-  assert(all:find("set Caster -> hovered", 1, true), "every set: Caster block: " .. all)
-  assert(all:find("set Heal (worn here) -> hovered", 1, true), "every set: Heal block: " .. all)
-  assert(all:find("2.0 -> 4.0", 1, true) and all:find("1.0 -> 4.0", 1, true), "every set: both values")
+  assert(all:find("set Caster -> hovered", 1, true), "two sets: Caster block: " .. all)
+  assert(all:find("set Heal (worn here) -> hovered", 1, true), "two sets: Heal block: " .. all)
+  assert(all:find("2.0 -> 4.0", 1, true) and all:find("1.0 -> 4.0", 1, true), "two sets: both values")
   local n = 0
   for _, l in ipairs(t.lines) do if tostring(l):find("Pawn: hovered item for", 1, true) then n = n + 1 end end
   assert(n == 1, "one Pawn header")
-  return "Item Compare tips: set item and name, every set - ok"
+  return "Item Compare tips: set item and name, a block per set - ok"
 end''')(mod))

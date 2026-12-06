@@ -1,16 +1,18 @@
 -- MMT Pawn Compare: equipment sets (the game's Equipment Manager, C_EquipmentSet).
 --
--- Two choices per character, both empty by default (= compare against what is worn,
--- with the scales as before):
+-- Two choices, both empty by default (= compare against what is worn, as before):
 --   M.db.compareSet[teamKey] = set name   upgrade checks (Item Compare's tooltips, the
 --                                         team list in the item tooltip, Loot by Upgrade,
 --                                         M.TeamUpgrades) measure an item against that
 --                                         set's item in the slot, not the worn one. A slot
 --                                         the set leaves empty or ignores, or a set item
 --                                         that can't be found: the worn item, as before.
---   M.db.setScale[teamKey][set name] = scale name
---                                         the Pawn scale used while comparing against that
---                                         set, or while it is worn (no compareSet).
+--   M.db.scaleSet[teamKey][scale name] = set name, or "" for what is worn
+--                                         one scale compared against its own set (or what is
+--                                         worn), whatever the character's choice above.
+--                                         Tooltips group the scales by what they are
+--                                         compared against; Loot by Upgrade uses the loot
+--                                         scale's choice.
 --
 -- The game only tells a character its own sets, so every client shares them like the
 -- scales: the heartbeat carries "pcq=<hash>", a member whose hash changed is asked
@@ -194,81 +196,57 @@ local function FindSet(key, name)
     end
 end
 
--- M.db.compareSet[key] = EVERY: every set of the member, each with its own scale
-local EVERY = "*EVERY*"
-mod.EVERY_SET = EVERY
-
--- the one set chosen to compare against (nil: what is worn, every set, or the set doesn't exist now)
+-- the set chosen to compare the character against (nil: what is worn, or the set doesn't exist now)
 function mod.CompareSet(key)
-    local name = M.db.compareSet and M.db.compareSet[key]
-    if name == EVERY then return nil end
-    return FindSet(key, name)
+    return FindSet(key, M.db.compareSet and M.db.compareSet[key])
 end
 
--- every set of the member, when "Every set" is chosen for them and their sets are known
-function mod.EverySet(key)
-    if not (M.db.compareSet and M.db.compareSet[key] == EVERY) then return nil end
-    local sets = mod.SetsOf(key)
-    return sets and #sets > 0 and sets or nil
-end
-
--- the set whose scale counts: the one compared against, else the one worn now
-function mod.ActiveSet(key)
-    local s = mod.CompareSet(key)
-    if s then return s, "compare" end
-    for _, w in ipairs(mod.SetsOf(key) or {}) do
-        if w.worn then return w, "worn" end
+-- choices of the 1.3 / 1.4 test versions that no longer exist ("Every set", a scale per set)
+function mod.CleanSetChoices()
+    local db = M.db
+    if not db then return end
+    db.setScale = nil
+    for key, v in pairs(db.compareSet or {}) do
+        if v == "*EVERY*" then db.compareSet[key] = nil end
     end
 end
 
--- the Pawn scale tied to the member's active set, nil if none (or it no longer exists)
-function mod.SetScale(key)
-    local set = mod.ActiveSet(key)
-    local want = set and M.db.setScale and M.db.setScale[key] and M.db.setScale[key][set.name]
-    local rec = want and mod.ScalesOf(key)
-    for _, sc in ipairs(rec and rec.scales or {}) do
-        if sc.name == want then return sc, set end
-    end
+-- what one scale of the member is compared against: a set, or false = what is worn.
+-- M.db.scaleSet[key][scale name]: nil = as the character (CompareSet), "" = what is worn,
+-- else a set name (a set that no longer exists: what is worn)
+function mod.ScaleSet(key, scaleName)
+    local t = M.db.scaleSet and M.db.scaleSet[key]
+    local choice = t and t[scaleName]
+    if choice == nil then return mod.CompareSet(key) or false end
+    return FindSet(key, choice ~= "" and choice or nil) or false
 end
 
--- the scales a member is shown with: the set's scale alone, else all of theirs
-function mod.ScalesFor(key, rec)
-    local sc = mod.SetScale(key)
-    if sc then return { sc }, true end
-    return rec and rec.scales or {}, false
-end
-
--- the scale tied to one particular set of the member (nil: none, or it no longer exists)
-function mod.TiedScale(key, set)
-    local want = set and M.db.setScale and M.db.setScale[key] and M.db.setScale[key][set.name]
-    local rec = want and mod.ScalesOf(key)
-    for _, sc in ipairs(rec and rec.scales or {}) do
-        if sc.name == want then return sc end
-    end
-end
-
--- what a member's upgrades are measured against: list of { set, scales, tied }.
--- Every set: one entry per set (its tied scale, else all scales); otherwise one entry,
--- the compare set (or nil = what is worn) with ScalesFor's scales.
+-- what a member's upgrades are measured against: list of { set, scales } - the scales
+-- (all, or only the first without "every scale") grouped by what they are compared
+-- against, in scale order. set false: what is worn.
 function mod.Comparisons(key, rec)
-    local every = mod.EverySet(key)
-    local list = {}
-    if every then
-        for _, set in ipairs(every) do
-            local sc = mod.TiedScale(key, set)
-            list[#list + 1] = { set = set, scales = sc and { sc } or (rec and rec.scales or {}), tied = sc and true or false }
+    local scales = rec and rec.scales or {}
+    if not M.db.allScales and #scales > 1 then scales = { scales[1] } end
+    local list, byName = {}, {}
+    for _, sc in ipairs(scales) do
+        local set = mod.ScaleSet(key, sc.name)
+        local id = set and set.name or false
+        local c = byName[id]
+        if not c then
+            c = { set = set, scales = {} }
+            byName[id] = c
+            list[#list + 1] = c
         end
-    else
-        local scales, tied = mod.ScalesFor(key, rec)
-        list[1] = { set = mod.CompareSet(key), scales = scales, tied = tied }
+        c.scales[#c.scales + 1] = sc
     end
+    if #list == 0 then list[1] = { set = mod.CompareSet(key) or false, scales = {} } end
     return list
 end
 
 -- the item of a set in a slot, as "item:..." (nil: compare against what is worn).
--- set: that set; nil = the compare set chosen for the member
+-- set: that set; false = what is worn; nil = the set chosen for the character
 function mod.SetItemLink(key, slot, set)
-    set = set or mod.CompareSet(key)
+    if set == nil then set = mod.CompareSet(key) end
     local s = set and set.items[slot]
     if not s then return nil end
     return "item:" .. s, set
@@ -305,7 +283,7 @@ function mod.SetsPageOpen(open) pageOpen = open and true or false end
 
 local function Wanted(key)
     if pageOpen then return true end
-    return (M.db.compareSet and M.db.compareSet[key]) or (M.db.setScale and M.db.setScale[key] and next(M.db.setScale[key])) and true or false
+    return (M.db.compareSet and M.db.compareSet[key]) or (M.db.scaleSet and M.db.scaleSet[key] and next(M.db.scaleSet[key])) and true or false
 end
 
 local lastRequest, seen = {}, {}   -- seen[key] = { hash, sender } from the heartbeat
