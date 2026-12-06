@@ -1990,6 +1990,37 @@ run(A, amod, r"""function(m)
   B.mine["Golem Lord Argelmach"] = nil
   m.M.db.bossLoot = false
   IsInInstance = inst
+  -- group loot: the corpse still has loot, but not for me (CanLootUnit's second answer)
+  m.M.db.bossLoot = true
+  IsInInstance = function() return true, "party" end
+  local GA = "Creature-0-1-2-3-9033-0010"
+  CanLootUnit = function(g) if g == GA then return true, false end end
+  B.mine["General Angerforge"] = nil
+  B.OnGuids("Main-Realm", nil, "General Angerforge:" .. GA)
+  RunTimers()
+  SENT = {}
+  m.BossLootCheck()
+  for _, x in ipairs(SENT) do assert(not x:find(":1"), "loot not mine counted: " .. x) end
+  -- its loot window opened and closed: looted, whatever the game says afterwards
+  B.mine["General Angerforge"] = nil
+  CanLootUnit = function(g) if g == GA then return true, true end end
+  B.OnGuids("Main-Realm", nil, "General Angerforge:" .. GA)
+  RunTimers()
+  local nl0, src0, link0 = GetNumLootItems, GetLootSourceInfo, GetLootSlotLink
+  GetNumLootItems = function() return 1 end
+  GetLootSourceInfo = function() return GA, 1 end
+  GetLootSlotLink = function() return "|cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r" end
+  EVENTS.LOOT_OPENED()
+  GetNumLootItems = function() return 0 end
+  EVENTS.LOOT_SLOT_CLEARED(1)
+  SENT = {}
+  EVENTS.LOOT_CLOSED()
+  RunTimers()
+  assert(SENT[#SENT] and SENT[#SENT]:find("^QBLK:General Angerforge:0"), "window closed: " .. table.concat(SENT, " / "))
+  GetNumLootItems, GetLootSourceInfo, GetLootSlotLink = nl0, src0, link0
+  B.mine["General Angerforge"] = nil
+  m.M.db.bossLoot = false
+  IsInInstance = inst
   -- the loot window: a row per team member, loot left first; it closes once all have looted
   m.M.db.bossLoot = true
   local show = m.M.db.blShow
