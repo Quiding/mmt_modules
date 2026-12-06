@@ -19,7 +19,7 @@
 local _, mod = ...
 local MMT = MMT
 
-mod.VERSION = "1.9.6"
+mod.VERSION = "1.9.9"
 
 local M = MMT.NewModule({
     name = "QoL",
