@@ -247,6 +247,7 @@ M.Page = function(_, page)
     local glc = Opt("laterCategory")
     L:Check("Baganator: \"Later upgrades\" category", glc, function(v)
         M.db.laterCategory = v
+        if not mod.LaterSchedule then return end   -- Later.lua not loaded yet: a new file needs a game restart
         if v then mod.LaterSchedule(0.1) else mod.LaterClear() end
     end, "Gear in your bags that this character can't wear yet (its required level is higher, or mail / plate before 40) but that is an upgrade for one of its Pawn scales goes into a Baganator category \"Later upgrades\" (made at the top of your categories the first time; move it where you like). When the character can wear it, it goes back to its usual category. The category is kept by Pawn Compare: items put into it by hand are taken out again. Needs Baganator.")
     local gg, sg = Opt("greetOnLogin")

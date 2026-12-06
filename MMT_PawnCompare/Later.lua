@@ -210,3 +210,36 @@ for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_
     M:On(e, function() if M.db.laterCategory then Schedule(1) end end)
 end
 M:Listen("PAWN_SCALES_CHANGED", function() if M.db.laterCategory then Schedule(1) end end)
+
+-- "/mmtpc later": a check now, and for every bag item this character can't wear yet, why it
+-- is or isn't a later upgrade
+function mod.LaterReport()
+    local p = Profile()
+    local src = p and CategorySrc(p)
+    MMT.Print("Pawn Compare: Later upgrades %s, Baganator %s, category %s.",
+        M.db.laterCategory and "|cff55ff55on|r" or "|cffff5555off|r (Tooltips and Scales tab)",
+        Api() and "found" or "|cffff5555not loaded|r", src and "made" or "not made yet")
+    if M.db.laterCategory then pcall(mod.LaterSync) end
+    local me = MMT.PlayerFull()
+    local rec = me and mod.ScalesOf(me)
+    if not rec or #rec.scales == 0 then MMT.Print("  No Pawn scales stored for this character yet.") end
+    local n = 0
+    for _, link in ipairs(BagLinks()) do
+        local loc = mod.EquipLoc(link)
+        if loc and mod.SLOTS[loc] then
+            local why = NotYet(link)
+            if why ~= nil then
+                n = n + 1
+                local yes = mod.IsLaterUpgrade(link)
+                local res
+                if why == false or yes == nil then res = "still loading"
+                elseif yes then res = "|cff55ff55later upgrade|r"
+                elseif not mod.CanUse(me, link) then res = "class can't use it"
+                else res = "no upgrade for any scale" end
+                MMT.Print("  %s: %s - %s", link, why == false and "?" or why, res)
+            end
+        end
+    end
+    if n == 0 then MMT.Print("  No gear in the bags that this character can't wear yet (level %d).", UnitLevel("player") or 0) end
+    MMT.Print("  In the category: %d item(s).", later.items)
+end

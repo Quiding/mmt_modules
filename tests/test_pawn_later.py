@@ -158,6 +158,17 @@ print(lua.eval(r'''function(m)
   check("off: still empty", added(), "")
   m.M.db.laterCategory = true
 
+  -- /mmtpc later: why each item the character can't wear yet is or isn't a later upgrade
+  PRINTED = {}
+  MMT.Print = function(fmt, ...) PRINTED[#PRINTED + 1] = fmt:format(...) end
+  BAG = { "item:100", "item:102", "item:103" }
+  m.LaterReport()
+  local all = table.concat(PRINTED, " | ")
+  check("report: option on", all:find("Later upgrades |cff55ff55on", 1, true) ~= nil, true)
+  check("report: 100 later", all:find("item:100: needs level 50 - |cff55ff55later upgrade", 1, true) ~= nil, true)
+  check("report: 102 no upgrade", all:find("item:102: needs level 50 - no upgrade for any scale", 1, true) ~= nil, true)
+  check("report: 103 wearable, not listed", all:find("item:103", 1, true), nil)
+
   -- no Baganator: nothing
   local B = Baganator
   Baganator = nil

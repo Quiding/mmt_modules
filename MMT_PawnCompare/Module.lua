@@ -138,6 +138,8 @@ SlashCmdList.MMTPAWNCOMPARE = function(msg)
         link = link or (id and ("item:" .. id))
         if not link then MMT.Print("Pawn Compare: /mmtpc why <item link or ID> = the values behind the team upgrade lines.") return end
         mod.PrintWhy(link)
+    elseif msg == "later" then
+        if mod.LaterReport then mod.LaterReport() else MMT.Print("Pawn Compare: Later upgrades isn't loaded - restart the game (a new file was added).") end
     elseif msg == "request" then
         mod.RequestAll()
         MMT.Print("Pawn Compare: asked the online team for their scales.")
@@ -145,7 +147,7 @@ SlashCmdList.MMTPAWNCOMPARE = function(msg)
         MMT.Print("Pawn Compare %s - Pawn %s, Item Compare %s. Stored scales for %d characters.",
             mod.VERSION, mod.PawnInstalled() and "found" or "NOT installed",
             mod.ItemCompareActive() and "on" or "OFF", mod.StoredCount())
-        MMT.Print("/mmtpc send = send your scales, /mmtpc request = ask the team for theirs, /mmtpc scales = list / delete Pawn scales, /mmtpc loot <item> = who would get it by upgrade, /mmtpc why <item> = the values behind the upgrade lines.")
+        MMT.Print("/mmtpc send = send your scales, /mmtpc request = ask the team for theirs, /mmtpc scales = list / delete Pawn scales, /mmtpc loot <item> = who would get it by upgrade, /mmtpc why <item> = the values behind the upgrade lines, /mmtpc later = check the Later upgrades category.")
     end
 end
 
