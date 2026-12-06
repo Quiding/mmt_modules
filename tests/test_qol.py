@@ -2035,6 +2035,17 @@ run(A, amod, r"""function(m)
   B.OnReport("Alt-Realm", nil, "Onyxia:0")
   assert(B.kills["Onyxia"].done, "not done")
   LW.Hide()
+  -- a kill mid-fight: the window waits for the end of the fight
+  local icl = InCombatLockdown
+  InCombatLockdown = function() return true end
+  B.OnReport("Alt-Realm", nil, "Ragnaros:1:R")
+  assert(LW.Shown() == nil, "window shown in combat")
+  InCombatLockdown = function() return false end
+  EVENTS.PLAYER_REGEN_ENABLED()
+  assert(LW.Shown() == "Ragnaros", "window not shown after combat")
+  B.OnReport("Alt-Realm", nil, "Ragnaros:0")
+  InCombatLockdown = icl
+  LW.Hide()
   LW.Sample()
   assert(LW.Shown() == "Sample boss", "sample")
   LW.Hide()

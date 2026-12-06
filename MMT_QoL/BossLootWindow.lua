@@ -6,7 +6,8 @@
 -- is left (the Tarnished Undermine Real, a quest item). It shows at the first report after the
 -- kill, follows the reports live, flashes with each reminder, and closes itself a few seconds
 -- after everyone has looted. Drag it to move it (the place is kept); option blWindow.
--- With HUF loaded it takes the loot feed's look (General > Loot Feed).
+-- With HUF loaded it takes the loot feed's look (General > Loot Feed). It opens only out of
+-- combat: a kill mid-fight waits until the fight is over.
 
 local _, mod = ...
 local M = mod.M
@@ -16,7 +17,7 @@ local READY = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local NOT_READY = "Interface\\RaidFrame\\ReadyCheck-NotReady"
 local GREEN, RED, GREY = { 0.25, 0.9, 0.3 }, { 0.95, 0.2, 0.2 }, { 0.5, 0.5, 0.5 }
 
-local win, current, hideAt
+local win, current, hideAt, waiting
 local LW = {}
 mod.BossLootWindow = LW
 
@@ -241,12 +242,26 @@ function LW.Update(boss, k, had)
     local f, left = Render(boss, k, had)
     f.done = left == 0
     if left == 0 then
+        waiting = nil
         if f:IsShown() then hideAt = GetTime() + 8 end
     else
         hideAt = nil
-        if not f:IsShown() then f:Show() end
+        if not f:IsShown() then
+            if InCombatLockdown and InCombatLockdown() then waiting = true    -- (after the fight)
+            else waiting = nil f:Show() end
+        end
     end
 end
+
+-- the fight is over: a kill that came in during it opens now
+M:On("PLAYER_REGEN_ENABLED", function()
+    if not waiting then return end
+    waiting = nil
+    if win and not win.done and Wanted() and not win:IsShown() then
+        win:Show()
+        win.flashLeft = 1.5
+    end
+end)
 
 -- with each reminder
 function LW.Flash(boss)
@@ -268,5 +283,5 @@ function LW.Sample()
     f.flashLeft = 1.5
 end
 
-function LW.Hide() if win then win:Hide() end end
+function LW.Hide() waiting = nil if win then win:Hide() end end
 function LW.Shown() return win and win:IsShown() and current or nil end
