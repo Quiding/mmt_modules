@@ -134,14 +134,14 @@ end
 local EquipLoc = mod.EquipLoc
 
 -- what an item is measured against: the equipment set chosen for the member (Sets.lua), else what they wear
-local function CompareLink(key, slot)
-    if mod.CompareLink then return mod.CompareLink(key, slot) end
+local function CompareLink(key, slot, set)
+    if mod.CompareLink then return mod.CompareLink(key, slot, set) end
     return mod.EquippedLink(key, slot)
 end
 
 -- value of the member's item in a slot; nil while the item isn't loaded
-local function SlotValue(key, slot, scale)
-    local link = CompareLink(key, slot)
+local function SlotValue(key, slot, scale, set)
+    local link = CompareLink(key, slot, set)
     if not link then return 0, link end
     local stats = mod.ItemStats(link)
     if not stats then return nil end
@@ -154,21 +154,22 @@ end
 -- against main + off hand together. empty: nothing is worn there (an old value of 0
 -- can also be an item the scale gives nothing for). hands: a one-hander for a member
 -- with a weapon in both hands - { mh = gain, oh = gain }, the gain over each hand.
-function mod.Gain(key, loc, newStats, scale)
+-- set: measure against that equipment set's items (Sets.lua); nil = the member's choice
+function mod.Gain(key, loc, newStats, scale, set)
     local new, unusable = mod.Value(newStats, scale)
     if unusable then return "unusable" end
     local slots = SLOTS[loc]
     if not slots then return "unusable" end
     local old, oldLink, hands
     if loc == "INVTYPE_2HWEAPON" then
-        local mh, mhLink = SlotValue(key, 16, scale)
-        local oh, ohLink = SlotValue(key, 17, scale)
+        local mh, mhLink = SlotValue(key, 16, scale, set)
+        local oh, ohLink = SlotValue(key, 17, scale, set)
         if not mh or not oh then return "loading" end
         old, oldLink = mh + oh, mhLink or ohLink
     else
         local per = {}
         for _, slot in ipairs(slots) do
-            local v, link = SlotValue(key, slot, scale)
+            local v, link = SlotValue(key, slot, scale, set)
             if v == nil then return "loading" end
             -- a one-hander only goes into the off hand if a weapon is there already
             local usable = not (loc == "INVTYPE_WEAPON" and slot == 17 and not OFFHAND_WEAPON[EquipLoc(link) or ""])
@@ -177,7 +178,7 @@ function mod.Gain(key, loc, newStats, scale)
                 if not old or v < old then old, oldLink = v, link end
             end
         end
-        if loc == "INVTYPE_WEAPON" and per[16] and per[17] and CompareLink(key, 16) then
+        if loc == "INVTYPE_WEAPON" and per[16] and per[17] and CompareLink(key, 16, set) then
             hands = { mh = new - per[16], oh = new - per[17] }
         end
     end

@@ -53,9 +53,37 @@ local function Fmt(v)
     return ("%.1f"):format(v)
 end
 
--- offHand: the member's off-hand item when a two-hander is compared on the main hand;
--- setName: equipped / offHand are that equipment set's items (Sets.lua), not the worn ones
-local function AddLines(tip, key, hovered, equipped, offHand, setName)
+-- the lines for one comparison: the HOVERED item with each scale against old (+ off hand)
+local function AddScaleLines(tip, key, hovered, newStats, oldStats, offStats, scales)
+    local hasOld = oldStats or offStats
+    local cfg = M.db
+    for i, scale in ipairs(scales) do
+        if i > 1 and not cfg.allScales then break end
+        local new, unusable = mod.Value(newStats, scale)
+        local label = "  " .. scale.name .. ": "
+        local wont = mod.WouldntWear and mod.WouldntWear(key, hovered, scale)
+        if wont then
+            tip:AddLine(label .. wont, 0.5, 0.5, 0.5)
+        elseif unusable then
+            tip:AddLine(label .. "can't use the hovered item", 1, 0.35, 0.35)
+        elseif not hasOld then
+            tip:AddLine(label .. Fmt(new) .. "  upgrade", 0.3, 1, 0.3)
+        else
+            local old = (oldStats and mod.Value(oldStats, scale) or 0) + (offStats and mod.Value(offStats, scale) or 0)
+            local d = new - old
+            local text = ("%s%s -> %s  (%s%s"):format(label, Fmt(old), Fmt(new), d >= 0 and "+" or "", Fmt(d))
+            if cfg.showPercent and old > 0 then text = text .. (", %+d%%"):format(math.floor(d / old * 100 + 0.5)) end
+            if d > 0.05 then tip:AddLine(text .. ") upgrade", 0.3, 1, 0.3)
+            elseif d < -0.05 then tip:AddLine(text .. ") downgrade", 1, 0.35, 0.35)
+            else tip:AddLine(text .. ") same", 0.8, 0.8, 0.8) end
+        end
+    end
+end
+
+-- equipped: the item Item Compare shows in this tip (worn); slot: the tip's inventory slot;
+-- twoHander: also the off hand counts (main + off hand against the hovered two-hander).
+-- Each comparison (Sets.lua: what is worn, the chosen set, or every set) gets its lines.
+local function AddLines(tip, key, hovered, equipped, slot, twoHander)
     if M.db.hideUnusable and not mod.CanUse(key, hovered) then
         tip:AddLine(" ")
         tip:AddLine("Pawn: " .. MMT.FirstName(key) .. "'s class can't use this item", 0.5, 0.5, 0.5)
@@ -80,41 +108,41 @@ local function AddLines(tip, key, hovered, equipped, offHand, setName)
 
     local newStats, exact = mod.ItemStats(hovered)
     if not newStats then tip:AddLine("Pawn: loading item...", 0.6, 0.6, 0.6) return end
-    local oldStats = equipped and mod.ItemStats(equipped)
-    if equipped and not oldStats then tip:AddLine("Pawn: loading item...", 0.6, 0.6, 0.6) return end
-    local offStats = offHand and mod.ItemStats(offHand)
-    if offHand and not offStats then tip:AddLine("Pawn: loading item...", 0.6, 0.6, 0.6) return end
-    local hasOld = oldStats or offStats
+    local comps = mod.Comparisons and mod.Comparisons(key, rec) or { { scales = rec.scales } }
 
-    -- score of the HOVERED item with this member's scales, against the item shown in this tip
+    -- what each comparison measures against; all loaded before any line is added
+    local rows = {}
+    for _, c in ipairs(comps) do
+        local old, fromSet = equipped, false
+        local setLink = slot and mod.SetItemLink and mod.SetItemLink(key, slot, c.set)
+        if setLink then old, fromSet = setLink, true end
+        local off
+        if twoHander then
+            local setOff = mod.SetItemLink and mod.SetItemLink(key, 17, c.set)
+            off = setOff or mod.EquippedLink(key, 17)
+            if setOff then fromSet = true end
+            if off and off == old then off = nil end
+        end
+        local oldStats = old and mod.ItemStats(old)
+        local offStats = off and mod.ItemStats(off)
+        if (old and not oldStats) or (off and not offStats) then tip:AddLine("Pawn: loading item...", 0.6, 0.6, 0.6) return end
+        rows[#rows + 1] = { c = c, oldStats = oldStats, offStats = offStats, fromSet = fromSet }
+    end
+
     tip:AddLine(" ")
     tip:AddLine(("Pawn: hovered item for %s%s"):format(name, exact and "" or " (approx., no Pawn here)"), 0.6, 0.6, 0.6)
-    local what = offStats and "  main + off hand -> hovered" or "  equipped -> hovered"
-    if setName then what = offStats and ("  set %s, main + off hand -> hovered"):format(setName) or ("  set %s -> hovered"):format(setName) end
-    tip:AddLine(hasOld and what or "  nothing equipped -> hovered", 0.5, 0.5, 0.5)
-    local cfg = M.db
-    local scales = rec.scales
-    if mod.ScalesFor then scales = mod.ScalesFor(key, rec) end
-    for i, scale in ipairs(scales) do
-        if i > 1 and not cfg.allScales then break end
-        local new, unusable = mod.Value(newStats, scale)
-        local label = "  " .. scale.name .. ": "
-        local wont = mod.WouldntWear and mod.WouldntWear(key, hovered, scale)
-        if wont then
-            tip:AddLine(label .. wont, 0.5, 0.5, 0.5)
-        elseif unusable then
-            tip:AddLine(label .. "can't use the hovered item", 1, 0.35, 0.35)
-        elseif not hasOld then
-            tip:AddLine(label .. Fmt(new) .. "  upgrade", 0.3, 1, 0.3)
-        else
-            local old = (oldStats and mod.Value(oldStats, scale) or 0) + (offStats and mod.Value(offStats, scale) or 0)
-            local d = new - old
-            local text = ("%s%s -> %s  (%s%s"):format(label, Fmt(old), Fmt(new), d >= 0 and "+" or "", Fmt(d))
-            if cfg.showPercent and old > 0 then text = text .. (", %+d%%"):format(math.floor(d / old * 100 + 0.5)) end
-            if d > 0.05 then tip:AddLine(text .. ") upgrade", 0.3, 1, 0.3)
-            elseif d < -0.05 then tip:AddLine(text .. ") downgrade", 1, 0.35, 0.35)
-            else tip:AddLine(text .. ") same", 0.8, 0.8, 0.8) end
+    for _, r in ipairs(rows) do
+        local what
+        if not (r.oldStats or r.offStats) then what = "nothing equipped"
+        elseif r.offStats then what = "main + off hand"
+        else what = "equipped" end
+        if r.c.set then
+            -- the set's own item, or what is worn where the set has nothing
+            what = r.fromSet and ("set %s%s"):format(r.c.set.name, r.offStats and ", main + off hand" or "")
+                or ("set %s (worn here)"):format(r.c.set.name)
         end
+        tip:AddLine("  " .. what .. " -> hovered", 0.5, 0.5, 0.5)
+        AddScaleLines(tip, key, hovered, newStats, r.oldStats, r.offStats, r.c.scales)
     end
 end
 
@@ -161,19 +189,8 @@ local function AddPawn(tip)
         tip:AddLine(" ")
         tip:AddLine("Pawn: two-hander, compared on the main hand", 0.6, 0.6, 0.6)
     else
-        -- compared against an equipment set: that set's item in the tip's slot (if it has one)
-        local setName
-        local slot = mod.SetItemLink and TipSlot(header, hovered)
-        local setLink, set = nil, nil
-        if slot then setLink, set = mod.SetItemLink(key, slot) end
-        if setLink then equipped, setName = setLink, set.name end
-        local offHand = twoHander and (mod.CompareLink or mod.EquippedLink)(key, 17) or nil
-        if offHand and offHand == equipped then offHand = nil end
-        if offHand and not setName and mod.SetItemLink and mod.SetItemLink(key, 17) then
-            local cs = mod.CompareSet(key)
-            setName = cs and cs.name
-        end
-        local ok, err = pcall(AddLines, tip, key, hovered, equipped, offHand, setName)
+        -- equipment sets (Sets.lua): their item in the tip's slot instead of the worn one
+        local ok, err = pcall(AddLines, tip, key, hovered, equipped, TipSlot(header, hovered), twoHander)
         if not ok then M:Debug("tooltip error: %s", tostring(err)) end
     end
     -- Item Compare calls tip:Show() right after setting the header: that resizes it

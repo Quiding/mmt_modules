@@ -194,9 +194,22 @@ local function FindSet(key, name)
     end
 end
 
--- the set chosen to compare against (nil: what is worn, or the set doesn't exist now)
+-- M.db.compareSet[key] = EVERY: every set of the member, each with its own scale
+local EVERY = "*EVERY*"
+mod.EVERY_SET = EVERY
+
+-- the one set chosen to compare against (nil: what is worn, every set, or the set doesn't exist now)
 function mod.CompareSet(key)
-    return FindSet(key, M.db.compareSet and M.db.compareSet[key])
+    local name = M.db.compareSet and M.db.compareSet[key]
+    if name == EVERY then return nil end
+    return FindSet(key, name)
+end
+
+-- every set of the member, when "Every set" is chosen for them and their sets are known
+function mod.EverySet(key)
+    if not (M.db.compareSet and M.db.compareSet[key] == EVERY) then return nil end
+    local sets = mod.SetsOf(key)
+    return sets and #sets > 0 and sets or nil
 end
 
 -- the set whose scale counts: the one compared against, else the one worn now
@@ -225,17 +238,45 @@ function mod.ScalesFor(key, rec)
     return rec and rec.scales or {}, false
 end
 
--- the item of the compare set in a slot, as "item:..." (nil: compare against what is worn)
-function mod.SetItemLink(key, slot)
-    local set = mod.CompareSet(key)
+-- the scale tied to one particular set of the member (nil: none, or it no longer exists)
+function mod.TiedScale(key, set)
+    local want = set and M.db.setScale and M.db.setScale[key] and M.db.setScale[key][set.name]
+    local rec = want and mod.ScalesOf(key)
+    for _, sc in ipairs(rec and rec.scales or {}) do
+        if sc.name == want then return sc end
+    end
+end
+
+-- what a member's upgrades are measured against: list of { set, scales, tied }.
+-- Every set: one entry per set (its tied scale, else all scales); otherwise one entry,
+-- the compare set (or nil = what is worn) with ScalesFor's scales.
+function mod.Comparisons(key, rec)
+    local every = mod.EverySet(key)
+    local list = {}
+    if every then
+        for _, set in ipairs(every) do
+            local sc = mod.TiedScale(key, set)
+            list[#list + 1] = { set = set, scales = sc and { sc } or (rec and rec.scales or {}), tied = sc and true or false }
+        end
+    else
+        local scales, tied = mod.ScalesFor(key, rec)
+        list[1] = { set = mod.CompareSet(key), scales = scales, tied = tied }
+    end
+    return list
+end
+
+-- the item of a set in a slot, as "item:..." (nil: compare against what is worn).
+-- set: that set; nil = the compare set chosen for the member
+function mod.SetItemLink(key, slot, set)
+    set = set or mod.CompareSet(key)
     local s = set and set.items[slot]
     if not s then return nil end
     return "item:" .. s, set
 end
 
--- what an item is measured against in a slot: the compare set's item, else the worn one
-function mod.CompareLink(key, slot)
-    return mod.SetItemLink(key, slot) or mod.EquippedLink(key, slot)
+-- what an item is measured against in a slot: the set's item, else the worn one
+function mod.CompareLink(key, slot, set)
+    return mod.SetItemLink(key, slot, set) or mod.EquippedLink(key, slot)
 end
 
 ---------------------------------------------------------------------------

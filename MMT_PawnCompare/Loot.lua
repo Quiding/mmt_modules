@@ -24,11 +24,12 @@ local M = mod.M
 local SAME = 0.05   -- percentage points that count as equal
 
 -- the scale a member's loot is judged by (nil: no scales stored): the one tied to their
--- equipment set (compared against, or worn), else the one chosen here, else the first
-function mod.LootScale(key)
+-- equipment set (compared against, or worn), else the one chosen here, else the first.
+-- noTie: leave the set's scale out
+function mod.LootScale(key, noTie)
     local rec = mod.ScalesOf(key)
     if not rec or #rec.scales == 0 then return nil end
-    local tied = mod.SetScale and mod.SetScale(key)
+    local tied = not noTie and mod.SetScale and mod.SetScale(key)
     if tied then return tied end
     local want = M.db.lootScale and M.db.lootScale[key]
     for _, sc in ipairs(rec.scales) do
@@ -49,21 +50,54 @@ local function MinLevel(link)
     return tonumber(lvl)
 end
 
--- what the item is worth to one member: { key, scale, gain, old, pct } or nil, why
+-- a is the bigger upgrade than b: an empty slot (or one of no value) it fills first, then percent
+local function Rank(u)
+    if u.pct == nil then return u.gain > 0 and 2 or 0 end
+    return 1
+end
+local function Better(a, b)
+    local ra, rb = Rank(a), Rank(b)
+    if ra ~= rb then return ra > rb end
+    if ra == 1 then return a.pct > b.pct end
+    return a.gain > b.gain
+end
+
+-- one scale against one set (nil: what is worn / the set chosen for the member)
+function mod.LootUpgradeFor(key, link, loc, stats, scale, set)
+    local wont = mod.WouldntWear(key, link, scale)
+    if wont then return nil, wont end
+    local gain, old, empty = mod.Gain(key, loc, stats, scale, set)
+    if gain == "unusable" then return nil, "scale can't use it" end
+    if gain == "loading" then return nil, "equipped item not loaded" end
+    local pct = old > 0 and gain / old * 100 or nil
+    return { key = key, scale = scale, gain = gain, old = old, pct = pct, empty = empty, set = set }
+end
+
+-- what the item is worth to one member: { key, scale, gain, old, pct, set } or nil, why
 function mod.LootUpgrade(key, link, loc, stats, minLevel)
     if not mod.CanUse(key, link) then return nil, "class can't use it" end
     local lvl = Level(key)
     if minLevel and lvl and lvl < minLevel then return nil, ("needs level %d"):format(minLevel) end
     local scale = mod.LootScale(key)
     if not scale then return nil, "no Pawn scale" end
-    local wont = mod.WouldntWear(key, link, scale)
-    if wont then return nil, wont end
-    if not mod.HasEquipment(key) then return nil, "equipment unknown" end
-    local gain, old, empty = mod.Gain(key, loc, stats, scale)
-    if gain == "unusable" then return nil, "scale can't use it" end
-    if gain == "loading" then return nil, "equipped item not loaded" end
-    local pct = old > 0 and gain / old * 100 or nil
-    return { key = key, scale = scale, gain = gain, old = old, pct = pct, empty = empty }
+    if not mod.HasEquipment(key) then
+        local wont = mod.WouldntWear(key, link, scale)
+        return nil, wont or "equipment unknown"
+    end
+    -- "Every set" (Sets.lua): each set with its tied scale (else the one above); the best counts
+    local every = mod.EverySet and mod.EverySet(key)
+    if every then
+        local best, why
+        for _, set in ipairs(every) do
+            local sc = mod.TiedScale(key, set) or mod.LootScale(key, true)
+            local u, w = mod.LootUpgradeFor(key, link, loc, stats, sc, set)
+            if u and (not best or Better(u, best)) then best = u end
+            why = why or w
+        end
+        if best then return best end
+        return nil, why
+    end
+    return mod.LootUpgradeFor(key, link, loc, stats, scale, nil)
 end
 
 -- an upgrade that counts: above the minimum percentage, or an empty slot the item fills
@@ -110,11 +144,12 @@ function mod.LootRanking(link, keys)
 end
 
 function mod.UpgradeText(u)
+    local scale = u.scale.name .. (u.set and (" (" .. u.set.name .. ")") or "")
     if not u.pct then
-        if u.empty then return ("empty slot, %s %.1f"):format(u.scale.name, u.gain) end
-        return ("%s %+.1f over an item of no value"):format(u.scale.name, u.gain)
+        if u.empty then return ("empty slot, %s %.1f"):format(scale, u.gain) end
+        return ("%s %+.1f over an item of no value"):format(scale, u.gain)
     end
-    return ("%+.0f%% %s"):format(u.pct, u.scale.name)
+    return ("%+.0f%% %s"):format(u.pct, scale)
 end
 
 -- the member to give the item to, and the reason for the chat line; nil = nobody gains enough

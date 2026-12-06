@@ -226,6 +226,37 @@ print(lua.eval(r'''function(m)
   check("sent our sets", #SENT >= 1 and SENT[1].msg:match("^PCMP_Q:") ~= nil, true)
   check("to the one who asked", SENT[1].to, "Alt")
 
+  -- every set: one comparison per set, each with its tied scale; loot by the best of them
+  db.compareSet["Me-R"] = m.EVERY_SET
+  db.setScale["Me-R"] = { Caster = "Frost", Tank = "Tank" }
+  check("every set: no single compare set", m.CompareSet("Me-R"), nil)
+  local comps = m.Comparisons("Me-R", SCALES["Me-R"])
+  check("every set: one per set", #comps, 2)
+  check("every set: Caster with Frost", comps[1].set.name .. ":" .. comps[1].scales[1].name, "Caster:Frost")
+  check("every set: Tank with Tank", comps[2].set.name .. ":" .. comps[2].scales[1].name, "Tank:Tank")
+  check("every set: Caster's chest", m.CompareLink("Me-R", 5, comps[1].set), "item:102:1234:::::::60")
+  check("every set: Tank's chest", m.CompareLink("Me-R", 5, comps[2].set), "item:103")
+  check("every set: no set given = worn", m.CompareLink("Me-R", 5), WORN[5])
+  -- 103 (Sta 20) vs Caster 102 (Int 20, Frost): -100%; vs Tank's 103 itself: 0 -> nothing counts
+  ITEMS[104] = { "INVTYPE_CHEST", 4, 1, 1, { Stamina = 30 } }   -- Tank: 20 -> 30 = +50%
+  local u = m.LootUpgrade("Me-R", "item:104", "INVTYPE_CHEST", ITEMS[104][5])
+  check("every set: best set wins", u.set.name, "Tank")
+  check("every set: its scale", u.scale.name, "Tank")
+  check("every set: percent", math.floor(u.pct + 0.5), 50)
+  check("every set: text names the set", m.UpgradeText(u), "+50% Tank (Tank)")
+  u = m.LootUpgrade("Me-R", "item:100", "INVTYPE_CHEST", ITEMS[100][5])
+  -- Int 10: Caster (Frost) 20 -> 10 = -50%, Tank (Tank) 20 -> 1 = -95%: the smaller loss
+  check("every set: no upgrade anywhere, best of them", u.set.name, "Caster")
+  -- a set without a tied scale: the loot tab's scale
+  db.setScale["Me-R"] = { Tank = "Tank" }
+  db.lootScale["Me-R"] = "Frost"
+  comps = m.Comparisons("Me-R", SCALES["Me-R"])
+  check("untied set: all scales in tooltips", #comps[1].scales, 2)
+  u = m.LootUpgrade("Me-R", "item:102", "INVTYPE_CHEST", ITEMS[102][5])
+  check("untied set: loot tab's scale", u.scale.name, "Frost")
+  db.compareSet["Me-R"], db.setScale["Me-R"], db.lootScale["Me-R"] = nil, nil, nil
+  check("off again: one comparison, worn", m.Comparisons("Me-R", SCALES["Me-R"])[1].set, nil)
+
   -- no Equipment Manager on the client: nothing breaks, nothing changes
   local C = C_EquipmentSet
   C_EquipmentSet = nil

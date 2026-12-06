@@ -114,6 +114,9 @@ function mod.SetsPage(panel, status)
         elseif #sets == 0 then
             list[2] = { header = true, text = "no equipment sets" }
         end
+        if first and sets and #sets > 0 then
+            list[#list + 1] = { value = mod.EVERY_SET, text = "Every set" }
+        end
         for _, s in ipairs(sets or {}) do
             list[#list + 1] = { value = s.name, text = s.name .. (s.worn and " (worn)" or "") }
         end
@@ -121,7 +124,7 @@ function mod.SetsPage(panel, status)
     end
 
     local lt, L = Tile(panel, 0, 0, TILE_W, 300, "Compare Against", "Interface\\Icons\\INV_Chest_Chain_10")
-    L:Note("Upgrades (tooltips, Loot by Upgrade, the junk and bank checks) are measured against the chosen equipment set's item in that slot instead of what the character wears. A slot the set leaves empty or ignores, or an item of the set that can't be found: what is worn. The sets come from the game's Equipment Manager on each character and are shared with the team.")
+    L:Note("Upgrades (tooltips, Loot by Upgrade, the junk and bank checks) are measured against the chosen equipment set's item in that slot instead of what the character wears. \"Every set\": one line per set, each with its own scale (right); loot goes by the biggest upgrade of any set. A slot the set leaves empty or ignores, or an item of the set that can't be found: what is worn. The sets come from the game's Equipment Manager on each character and are shared with the team.")
     local members = MMT.SortedMembers()
     for i = 1, math.min(#members, 10) do
         local key = members[i]

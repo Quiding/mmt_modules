@@ -117,9 +117,12 @@ return "Pawn lines: exactly once per tooltip, below Item Compare's lines, right 
 print(lua.eval(r'''function(m)
   m.SLOTS = { INVTYPE_CLOAK = { 15 }, INVTYPE_FINGER = { 11, 12 } }
   local set = { name = "Caster" }
-  m.SetItemLink = function(key, slot) if key == "Bob-Stone" and slot == 15 then return "item:9999", set end end
-  m.CompareSet = function(key) if key == "Bob-Stone" then return set end end
-  m.ScalesFor = function(key, rec) return rec.scales end
+  m.SetItemLink = function(key, slot, s) if s and slot == 15 and s.items[15] then return "item:" .. s.items[15], s end end
+  set.items = { [15] = "9999" }
+  m.Comparisons = function(key, rec)
+    if key == "Bob-Stone" then return { { set = set, scales = rec.scales } } end
+    return { { scales = rec.scales } }
+  end
   m.ItemStats = function(link) return { Agility = (link == "item:15508") and 4 or (link == "item:9999") and 1 or 2 }, true end
   assert(m.TipSlot("Bob  |cff888888Ring 2|r", "item:1") == 12, "ring 2 from the header")
   assert(m.TipSlot("Bob", "item:15508") == 15, "one slot: the item's")
@@ -141,5 +144,18 @@ print(lua.eval(r'''function(m)
   t:SetHyperlink("item:4680")
   t.header.text:SetText("Quiding")
   for _, l in ipairs(t.lines) do assert(not tostring(l):find("set Caster", 1, true), "no set for Quiding") end
-  return "Item Compare tips: set item and name - ok"
+  -- every set: one block per set; a set without an item there uses the worn one
+  local other = { name = "Heal", items = {} }
+  m.Comparisons = function(key, rec) return { { set = set, scales = rec.scales }, { set = other, scales = rec.scales } } end
+  t:SetOwner(nil, "ANCHOR_NONE")
+  t:SetHyperlink("item:4680")
+  t.header.text:SetText("Bob")
+  local all = table.concat(t.lines, " | ")
+  assert(all:find("set Caster -> hovered", 1, true), "every set: Caster block: " .. all)
+  assert(all:find("set Heal (worn here) -> hovered", 1, true), "every set: Heal block: " .. all)
+  assert(all:find("2.0 -> 4.0", 1, true) and all:find("1.0 -> 4.0", 1, true), "every set: both values")
+  local n = 0
+  for _, l in ipairs(t.lines) do if tostring(l):find("Pawn: hovered item for", 1, true) then n = n + 1 end end
+  assert(n == 1, "one Pawn header")
+  return "Item Compare tips: set item and name, every set - ok"
 end''')(mod))
