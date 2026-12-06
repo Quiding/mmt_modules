@@ -224,9 +224,10 @@ end
 -- what a member's upgrades are measured against: list of { set, scales } - the scales
 -- (all, or only the first without "every scale") grouped by what they are compared
 -- against, in scale order. set false: what is worn.
-function mod.Comparisons(key, rec)
+-- everyScale: all scales even when the tooltips show only the first
+function mod.Comparisons(key, rec, everyScale)
     local scales = rec and rec.scales or {}
-    if not M.db.allScales and #scales > 1 then scales = { scales[1] } end
+    if not (everyScale or M.db.allScales) and #scales > 1 then scales = { scales[1] } end
     local list, byName = {}, {}
     for _, sc in ipairs(scales) do
         local set = mod.ScaleSet(key, sc.name)

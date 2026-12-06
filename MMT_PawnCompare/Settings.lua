@@ -244,6 +244,11 @@ M.Page = function(_, page)
         { value = "ADD", text = "Add below Pawn's lines" },
         { value = "OFF", text = "Off" },
     }, gt, st)
+    local glc = Opt("laterCategory")
+    L:Check("Baganator: \"Later upgrades\" category", glc, function(v)
+        M.db.laterCategory = v
+        if v then mod.LaterSchedule(0.1) else mod.LaterClear() end
+    end, "Gear in your bags that this character can't wear yet (its required level is higher, or mail / plate before 40) but that is an upgrade for one of its Pawn scales goes into a Baganator category \"Later upgrades\" (made at the top of your categories the first time; move it where you like). When the character can wear it, it goes back to its usual category. The category is kept by Pawn Compare: items put into it by hand are taken out again. Needs Baganator.")
     local gg, sg = Opt("greetOnLogin")
     L:Check("Message in chat on login", gg, sg)
     local gd, sd = Opt("askDelete")
@@ -353,6 +358,9 @@ M.Report = function(_, add)
         end
         add(("scale changes waiting for %s: %s"):format(MMT.Repr(key), table.concat(t, ", ")))
     end
+    add(("later upgrades=%s baganator=%s items=%d waiting=%d checks=%d made=%s%s"):format(tostring(M.db.laterCategory),
+        tostring(mod.BaganatorLoaded()), mod.later.items, mod.later.waiting, mod.later.checks, tostring(mod.later.made or 0),
+        mod.later.lastError and (" error=" .. mod.later.lastError) or (mod.later.lastSkip and (" skip=" .. mod.later.lastSkip) or "")))
     add(("loot by upgrade=%s active=%s hook=%s minGain=%s%%"):format(tostring(M.db.lootByUpgrade),
         tostring(mod.LootActive()), tostring(mod.LootHookAvailable()), tostring(M.db.lootMinGain)))
     for _, key in ipairs(MMT.SortedMembers()) do

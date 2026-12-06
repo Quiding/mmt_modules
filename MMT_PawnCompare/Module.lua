@@ -13,6 +13,8 @@
 --                the scale value calculation.
 --   Tooltip.lua  adds the lines to Item Compare's tooltips.
 --   ItemTooltip.lua  team list in the normal item tooltip (GameTooltip).
+--   Later.lua    Baganator category "Later upgrades": gear this character can't wear yet
+--                but that is an upgrade for one of its scales.
 --   Loot.lua     master loot to the member an item is the biggest upgrade for
 --                (Loot Distribution's MMT.RegisterLootChooser, core 1.4.0+).
 --   Manage.lua   list of Pawn scales here and on the team, delete them on both.
@@ -44,6 +46,7 @@ local M = MMT.NewModule({
         bopChat = true,        -- after Loot Distribution's "... is BOP" line: who it is the biggest upgrade for (Loot.lua)
         lootScale = {},       -- [teamKey] = Pawn scale name that member's loot is judged by
         compareSet = {},      -- [teamKey] = equipment set name: compare against that set, not what is worn (Sets.lua)
+        laterCategory = false, -- Baganator category "Later upgrades": bag gear above this character's level that is an upgrade (Later.lua)
         scaleSet = {},        -- [teamKey] = { [Pawn scale name] = set name, "" = what is worn } per scale
     },
     sync = true,              -- the core's "Sync to team" (nothing here is per client)
