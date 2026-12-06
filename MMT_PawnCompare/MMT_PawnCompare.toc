@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MMT - Pawn Compare
 ## Notes: MMT module: adds Pawn scores for every team member to the Item Compare tooltips. Needs Item Compare.
-## Version: 1.2.13
+## Version: 1.3.0
 ## Author: Quiding
 ## X-Repository: https://github.com/Quiding/mmt_modules
 ## X-License: GPL-3.0
@@ -15,6 +15,7 @@
 
 Module.lua
 Scales.lua
+Sets.lua
 Score.lua
 Proficiency.lua
 Tooltip.lua

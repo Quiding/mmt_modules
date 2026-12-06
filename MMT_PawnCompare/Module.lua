@@ -7,6 +7,8 @@
 --   Scales.lua   reads this character's Pawn scales, syncs them with the team
 --                and keeps every member's scales in M.store (account-wide), so
 --                offline members and clients without Pawn can still compare.
+--   Sets.lua     equipment sets: compare against a set instead of what is worn,
+--                and a Pawn scale tied to a set; shared with the team.
 --   Score.lua    item stats (Pawn if loaded, else the game's item stats) and
 --                the scale value calculation.
 --   Tooltip.lua  adds the lines to Item Compare's tooltips.
@@ -41,6 +43,8 @@ local M = MMT.NewModule({
         upgradesOnline = true, -- M.TeamUpgrades (Disenchant Loot's junk, Quality of life's valuable loot): online members only
         bopChat = true,        -- after Loot Distribution's "... is BOP" line: who it is the biggest upgrade for (Loot.lua)
         lootScale = {},       -- [teamKey] = Pawn scale name that member's loot is judged by
+        compareSet = {},      -- [teamKey] = equipment set name: compare against that set, not what is worn (Sets.lua)
+        setScale = {},        -- [teamKey] = { [set name] = Pawn scale name } used with that set
     },
     sync = true,              -- the core's "Sync to team" (nothing here is per client)
 })
@@ -161,7 +165,7 @@ function mod.PrintWhy(link)
                 local v, unusable = mod.Value(stats, scale)
                 local parts = {}
                 for _, slot in ipairs(loc == "INVTYPE_2HWEAPON" and { 16, 17 } or mod.SLOTS[loc]) do
-                    local l = mod.EquippedLink(key, slot)
+                    local l = mod.CompareLink(key, slot)
                     local st = l and mod.ItemStats(l)
                     local name = l and (C_Item.GetItemInfo(l)) or l or "empty"
                     parts[#parts + 1] = ("[%d] %s = %s (%s)"):format(slot, tostring(name), st and ("%.1f"):format((mod.Value(st, scale))) or "?", l and StatText(st) or "-")

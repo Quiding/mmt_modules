@@ -133,9 +133,15 @@ function mod.EquipLoc(link)
 end
 local EquipLoc = mod.EquipLoc
 
+-- what an item is measured against: the equipment set chosen for the member (Sets.lua), else what they wear
+local function CompareLink(key, slot)
+    if mod.CompareLink then return mod.CompareLink(key, slot) end
+    return mod.EquippedLink(key, slot)
+end
+
 -- value of the member's item in a slot; nil while the item isn't loaded
 local function SlotValue(key, slot, scale)
-    local link = mod.EquippedLink(key, slot)
+    local link = CompareLink(key, slot)
     if not link then return 0, link end
     local stats = mod.ItemStats(link)
     if not stats then return nil end
@@ -171,7 +177,7 @@ function mod.Gain(key, loc, newStats, scale)
                 if not old or v < old then old, oldLink = v, link end
             end
         end
-        if loc == "INVTYPE_WEAPON" and per[16] and per[17] and mod.EquippedLink(key, 16) then
+        if loc == "INVTYPE_WEAPON" and per[16] and per[17] and CompareLink(key, 16) then
             hands = { mh = new - per[16], oh = new - per[17] }
         end
     end

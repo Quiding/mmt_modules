@@ -23,10 +23,13 @@ local M = mod.M
 
 local SAME = 0.05   -- percentage points that count as equal
 
--- the scale a member's loot is judged by (nil: no scales stored)
+-- the scale a member's loot is judged by (nil: no scales stored): the one tied to their
+-- equipment set (compared against, or worn), else the one chosen here, else the first
 function mod.LootScale(key)
     local rec = mod.ScalesOf(key)
     if not rec or #rec.scales == 0 then return nil end
+    local tied = mod.SetScale and mod.SetScale(key)
+    if tied then return tied end
     local want = M.db.lootScale and M.db.lootScale[key]
     for _, sc in ipairs(rec.scales) do
         if sc.name == want then return sc end

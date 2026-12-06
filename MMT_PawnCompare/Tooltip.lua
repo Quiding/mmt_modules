@@ -53,8 +53,9 @@ local function Fmt(v)
     return ("%.1f"):format(v)
 end
 
--- offHand: the member's off-hand item when a two-hander is compared on the main hand
-local function AddLines(tip, key, hovered, equipped, offHand)
+-- offHand: the member's off-hand item when a two-hander is compared on the main hand;
+-- setName: equipped / offHand are that equipment set's items (Sets.lua), not the worn ones
+local function AddLines(tip, key, hovered, equipped, offHand, setName)
     if M.db.hideUnusable and not mod.CanUse(key, hovered) then
         tip:AddLine(" ")
         tip:AddLine("Pawn: " .. MMT.FirstName(key) .. "'s class can't use this item", 0.5, 0.5, 0.5)
@@ -89,9 +90,12 @@ local function AddLines(tip, key, hovered, equipped, offHand)
     tip:AddLine(" ")
     tip:AddLine(("Pawn: hovered item for %s%s"):format(name, exact and "" or " (approx., no Pawn here)"), 0.6, 0.6, 0.6)
     local what = offStats and "  main + off hand -> hovered" or "  equipped -> hovered"
+    if setName then what = offStats and ("  set %s, main + off hand -> hovered"):format(setName) or ("  set %s -> hovered"):format(setName) end
     tip:AddLine(hasOld and what or "  nothing equipped -> hovered", 0.5, 0.5, 0.5)
     local cfg = M.db
-    for i, scale in ipairs(rec.scales) do
+    local scales = rec.scales
+    if mod.ScalesFor then scales = mod.ScalesFor(key, rec) end
+    for i, scale in ipairs(scales) do
         if i > 1 and not cfg.allScales then break end
         local new, unusable = mod.Value(newStats, scale)
         local label = "  " .. scale.name .. ": "
@@ -115,6 +119,19 @@ local function AddLines(tip, key, hovered, equipped, offHand)
 end
 
 local done = {}   -- [tip] = true once the Pawn lines are in its current content
+
+-- the inventory slot an Item Compare tip shows: named in the header when the item fits
+-- more than one ("Ring 2", "Off Hand"), else the item's one slot
+local HEADER_SLOTS = { ["Ring 1"] = 11, ["Ring 2"] = 12, ["Trinket 1"] = 13, ["Trinket 2"] = 14,
+    ["Main Hand"] = 16, ["Off Hand"] = 17 }
+local function TipSlot(header, hovered)
+    for name, slot in pairs(HEADER_SLOTS) do
+        if header:find(name, 1, true) then return slot end
+    end
+    local slots = mod.SLOTS and mod.SLOTS[EquipLoc(hovered) or ""]
+    return slots and slots[1]
+end
+mod.TipSlot = TipSlot   -- (tests)
 
 local function AddPawn(tip)
     if done[tip] or not (M.enabled and M.db.showInCompare) then return end
@@ -144,9 +161,19 @@ local function AddPawn(tip)
         tip:AddLine(" ")
         tip:AddLine("Pawn: two-hander, compared on the main hand", 0.6, 0.6, 0.6)
     else
-        local offHand = twoHander and mod.EquippedLink(key, 17) or nil
+        -- compared against an equipment set: that set's item in the tip's slot (if it has one)
+        local setName
+        local slot = mod.SetItemLink and TipSlot(header, hovered)
+        local setLink, set = nil, nil
+        if slot then setLink, set = mod.SetItemLink(key, slot) end
+        if setLink then equipped, setName = setLink, set.name end
+        local offHand = twoHander and (mod.CompareLink or mod.EquippedLink)(key, 17) or nil
         if offHand and offHand == equipped then offHand = nil end
-        local ok, err = pcall(AddLines, tip, key, hovered, equipped, offHand)
+        if offHand and not setName and mod.SetItemLink and mod.SetItemLink(key, 17) then
+            local cs = mod.CompareSet(key)
+            setName = cs and cs.name
+        end
+        local ok, err = pcall(AddLines, tip, key, hovered, equipped, offHand, setName)
         if not ok then M:Debug("tooltip error: %s", tostring(err)) end
     end
     -- Item Compare calls tip:Show() right after setting the header: that resizes it

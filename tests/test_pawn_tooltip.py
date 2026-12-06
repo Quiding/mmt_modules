@@ -112,3 +112,34 @@ Render(MMT.SortedMembers(), "item:4680"); Check("reordered")
 Render(MMT.SortedMembers(), nil); Check("nothing equipped")
 return "Pawn lines: exactly once per tooltip, below Item Compare's lines, right member - ok"
 '''))
+
+# compared against an equipment set (Sets.lua): the set's item in the tip's slot, named in the lines
+print(lua.eval(r'''function(m)
+  m.SLOTS = { INVTYPE_CLOAK = { 15 }, INVTYPE_FINGER = { 11, 12 } }
+  local set = { name = "Caster" }
+  m.SetItemLink = function(key, slot) if key == "Bob-Stone" and slot == 15 then return "item:9999", set end end
+  m.CompareSet = function(key) if key == "Bob-Stone" then return set end end
+  m.ScalesFor = function(key, rec) return rec.scales end
+  m.ItemStats = function(link) return { Agility = (link == "item:15508") and 4 or (link == "item:9999") and 1 or 2 }, true end
+  assert(m.TipSlot("Bob  |cff888888Ring 2|r", "item:1") == 12, "ring 2 from the header")
+  assert(m.TipSlot("Bob", "item:15508") == 15, "one slot: the item's")
+  local t = CreateFrame("GameTooltip", "MMTCompareTip9")
+  t.header = CreateFrame("Frame", nil, t)
+  local text = { s = "" } function text:SetText(v) self.s = v end function text:GetText() return self.s end
+  t.header.text = text
+  t:SetOwner(nil, "ANCHOR_NONE")
+  t:SetHyperlink("item:4680")
+  t.header.text:SetText("Bob")
+  local found
+  for _, l in ipairs(t.lines) do if tostring(l):find("set Caster -> hovered", 1, true) then found = true end end
+  assert(found, "set line missing: " .. table.concat(t.lines, " | "))
+  -- the set's item (Agility 1) against the hovered one (4), not the worn one (2)
+  local plus
+  for _, l in ipairs(t.lines) do if tostring(l):find("1.0 -> 4.0", 1, true) then plus = true end end
+  assert(plus, "values against the set's item")
+  t:SetOwner(nil, "ANCHOR_NONE")
+  t:SetHyperlink("item:4680")
+  t.header.text:SetText("Quiding")
+  for _, l in ipairs(t.lines) do assert(not tostring(l):find("set Caster", 1, true), "no set for Quiding") end
+  return "Item Compare tips: set item and name - ok"
+end''')(mod))

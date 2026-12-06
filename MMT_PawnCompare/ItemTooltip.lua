@@ -59,13 +59,17 @@ local function AddTeam(tip, link)
         if rec and #rec.scales > 0 and mod.HasEquipment(key) and not (cfg.hideUnusable and not mod.CanUse(key, link))
             and not (cfg.hideOffline and not MMT.IsSelf(key) and not MMT.IsOnline(key))
             and not mod.WouldntWear(key, link) then
-            for i, scale in ipairs(rec.scales) do
+            local scales, tied = rec.scales, false
+            if mod.ScalesFor then scales, tied = mod.ScalesFor(key, rec) end
+            local set = mod.CompareSet and mod.CompareSet(key)
+            for i, scale in ipairs(scales) do
                 if i > 1 and not cfg.allScales then break end
                 if mod.WouldntWear(key, link, scale) then
                     -- this spec wouldn't use it (a shield for Enhancement): no row
                 else
                 local left = ClassName(key)
-                if cfg.allScales and #rec.scales > 1 then left = left .. " |cff888888" .. scale.name .. "|r" end
+                if (cfg.allScales and #rec.scales > 1) or tied then left = left .. " |cff888888" .. scale.name .. "|r" end
+                if set then left = left .. " |cff888888vs " .. set.name .. "|r" end
                 local gain, old, empty, hands = Gain(key, loc, newStats, scale)
                 local right, r, g, b
                 if gain == "unusable" then

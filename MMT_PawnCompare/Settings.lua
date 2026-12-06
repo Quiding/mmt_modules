@@ -100,6 +100,105 @@ function mod.LootPage(panel, status)
     end
 end
 
+-- Equipment Sets tab: the set each character is compared against, and a Pawn scale per set.
+-- Returns its refresh function.
+function mod.SetsPage(panel, status)
+    local Tile, TILE_W, X2 = H.Tile, H.TILE_W, H.TILE_W + H.TILE_GAP
+    local IN = TILE_W - 16
+
+    local function SetChoices(key, first)
+        local list = { first }
+        local sets = mod.SetsOf(key)
+        if not sets then
+            list[2] = { header = true, text = "sets not known yet" }
+        elseif #sets == 0 then
+            list[2] = { header = true, text = "no equipment sets" }
+        end
+        for _, s in ipairs(sets or {}) do
+            list[#list + 1] = { value = s.name, text = s.name .. (s.worn and " (worn)" or "") }
+        end
+        return list
+    end
+
+    local lt, L = Tile(panel, 0, 0, TILE_W, 300, "Compare Against", "Interface\\Icons\\INV_Chest_Chain_10")
+    L:Note("Upgrades (tooltips, Loot by Upgrade, the junk and bank checks) are measured against the chosen equipment set's item in that slot instead of what the character wears. A slot the set leaves empty or ignores, or an item of the set that can't be found: what is worn. The sets come from the game's Equipment Manager on each character and are shared with the team.")
+    local members = MMT.SortedMembers()
+    for i = 1, math.min(#members, 10) do
+        local key = members[i]
+        local cycle = L:Cycle(MMT.FirstName(key), function()
+            return SetChoices(key, { value = "", text = "What is worn" })
+        end, function()
+            return (M.db.compareSet or {})[key] or ""
+        end, function(v)
+            M.db.compareSet = M.db.compareSet or {}
+            M.db.compareSet[key] = (v ~= "") and v or nil
+            if PawnResetTooltips then pcall(PawnResetTooltips) end
+        end)
+        MMT.HoverMember(cycle, function() return key end)
+    end
+    if #members == 0 then L:Note("No team members yet.") end
+
+    local rt, R = Tile(panel, X2, 0, TILE_W, 300, "Scale per Set", "Interface\\Icons\\INV_Misc_Book_09")
+    R:Note("The Pawn scale used while a character is compared against a set, or while they wear it: tooltips show that scale alone, and Loot by Upgrade judges by it. Pick the character, the set, then the scale.")
+    local pick = { key = members[1], set = nil }
+    local function PickedSet()
+        if not pick.key then return nil end
+        for _, s in ipairs(mod.SetsOf(pick.key) or {}) do
+            if s.name == pick.set then return s.name end
+        end
+        local sets = mod.SetsOf(pick.key)
+        return sets and sets[1] and sets[1].name or nil
+    end
+    R:Cycle("Character", function()
+        local list = {}
+        for _, key in ipairs(members) do list[#list + 1] = { value = key, text = MMT.FirstName(key) } end
+        if #list == 0 then list[1] = { value = "", text = "no team members" } end
+        return list
+    end, function() return pick.key or "" end, function(v) pick.key, pick.set = (v ~= "") and v or nil, nil end)
+    R:Cycle("Set", function()
+        local sets = pick.key and mod.SetsOf(pick.key)
+        local list = {}
+        for _, s in ipairs(sets or {}) do list[#list + 1] = { value = s.name, text = s.name .. (s.worn and " (worn)" or "") } end
+        if #list == 0 then list[1] = { value = "", text = sets and "no equipment sets" or "sets not known yet" } end
+        return list
+    end, function() return PickedSet() or "" end, function(v) pick.set = v end)
+    R:Cycle("Scale", function()
+        local list = { { value = "", text = "None (as before)" } }
+        local rec = pick.key and mod.ScalesOf(pick.key)
+        for _, sc in ipairs(rec and rec.scales or {}) do list[#list + 1] = { value = sc.name, text = sc.name } end
+        return list
+    end, function()
+        local set = PickedSet()
+        local t = pick.key and M.db.setScale and M.db.setScale[pick.key]
+        return set and t and t[set] or ""
+    end, function(v)
+        local set = PickedSet()
+        if not (pick.key and set) then return end
+        M.db.setScale = M.db.setScale or {}
+        local t = M.db.setScale[pick.key] or {}
+        t[set] = (v ~= "") and v or nil
+        M.db.setScale[pick.key] = next(t) and t or nil
+        if PawnResetTooltips then pcall(PawnResetTooltips) end
+    end)
+    local ties = UI.Label(rt, "")
+    ties:SetWidth(IN)
+    ties:SetJustifyH("LEFT")
+    ties:SetWordWrap(true)
+    R:Add(ties, 120)
+    FitRow({ { lt, L }, { rt, R } })
+
+    return function()
+        local lines = {}
+        for _, key in ipairs(members) do
+            for set, scale in pairs((M.db.setScale or {})[key] or {}) do
+                lines[#lines + 1] = ("%s: %s |cff888888->|r %s"):format(MMT.FirstName(key), set, scale)
+            end
+        end
+        table.sort(lines)
+        ties:SetText(#lines > 0 and table.concat(lines, "\n") or "|cff888888No scale tied to a set: the scales as before.|r")
+    end
+end
+
 M.Page = function(_, page)
     if mod.TypedSliders then mod.TypedSliders(page) end   -- click a slider's value to type it
     ResetButton(page)
@@ -111,7 +210,8 @@ M.Page = function(_, page)
     local TOP = H.Intro(page, "Adds Pawn scores to the Item Compare tooltips: the hovered item is scored with each member's own Pawn scales and compared with what they have equipped.")
 
     local panels = H.TabStrip(page, TOP, {
-        { "tips", "Tooltips and Scales", "INV_Misc_Spyglass_03" }, { "loot", "Loot by Upgrade", "INV_Misc_Coin_02" } }, 50)
+        { "tips", "Tooltips and Scales", "INV_Misc_Spyglass_03" }, { "loot", "Loot by Upgrade", "INV_Misc_Coin_02" },
+        { "sets", "Equipment Sets", "INV_Chest_Chain_10" } }, 50)
     local tips = panels.tips
 
     -- Tooltips (left) ------------------------------------------------------------------------------------
@@ -199,9 +299,15 @@ M.Page = function(_, page)
     FitRow({ { lt, L }, { rt, R } })
 
     local LootRefresh = mod.LootPage(panels.loot, status)
+    local SetsRefresh = mod.SetsPage(panels.sets, status)
+    -- members' sets are asked for while this page is open (Sets.lua)
+    if page.HookScript then pcall(page.HookScript, page, "OnHide", function() mod.SetsPageOpen(false) end) end
 
     page.OnRefresh = function()
         LootRefresh()
+        SetsRefresh()
+        mod.SetsPageOpen(true)
+        mod.RequestSets()
         local pawn = mod.PawnInstalled() and "|cff55ff55found|r" or "|cffff5555NOT installed|r (stored scales, approximate stats)"
         local ic = mod.ItemCompareActive() and "|cff55ff55on|r" or "|cffff5555OFF|r - switch it on, Pawn Compare needs it"
         state:SetText("Pawn: " .. pawn .. "\nItem Compare: " .. ic)
@@ -250,6 +356,16 @@ M.Report = function(_, add)
         local sc = mod.LootScale(key)
         add(("  loot scale %s: %s%s"):format(MMT.Repr(key), sc and sc.name or "none",
             (M.db.lootScale or {})[key] and "" or " (first)"))
+    end
+    for _, key in ipairs(MMT.SortedMembers()) do
+        local sets = mod.SetsOf(key)
+        local active, how = mod.ActiveSet(key)
+        local sc = mod.SetScale(key)
+        local names = {}
+        for _, s in ipairs(sets or {}) do names[#names + 1] = s.name .. (s.worn and "*" or "") end
+        add(("  sets %s: %s; compare=%s active=%s (%s) set scale=%s"):format(MMT.Repr(key),
+            sets and table.concat(names, ", ") or "unknown", tostring((M.db.compareSet or {})[key]),
+            active and active.name or "-", tostring(how), sc and sc.name or "-"))
     end
     if mod.DeleteWaiting() > 0 then add(("scale change dialogs waiting: %d"):format(mod.DeleteWaiting())) end
 end
