@@ -365,7 +365,17 @@ run(A, amod, r'''function(m)
   -- Baganator's own copy keeps what was taken
   BG_MOVE("i:3003", nil, "default_junk"); m.BaganatorTick()
   assert(BG_IN("3", "i:2589") and #SENT == 1 and SENT[1] == "QBG:+i:3003=default_junk", "after own change: " .. tostring(SENT[1]))
-  return "Anna: scope + missing category ok"
+  -- Pawn Compare's "Later upgrades" is this character's own: not sent, not taken
+  BG().custom_categories["9"] = { name = "Later upgrades", search = "" }
+  local sent = SENT; SENT = {}
+  BG_MOVE("i:3100", nil, "9"); m.BaganatorTick(); for i = 1, 5 do m.BaganatorTick() end
+  assert(#SENT == 0, "later upgrade sent: " .. tostring(SENT[1]))
+  DELIVER("Bob-Stone", "QBG:-i:3100=c:Later upgrades"); assert(BG_IN("9", "i:3100"), "later upgrade taken out by the team")
+  DELIVER("Bob-Stone", "QBG:+i:3101=c:Later upgrades"); assert(not BG_IN("9", "i:3101"), "team's later upgrade taken")
+  DELIVER("Bob-Stone", "QBG:+i:3100=default_junk"); assert(BG_IN("9", "i:3100"), "moved out of later upgrades by the team")
+  BG_MOVE("i:3100", "9", nil); BG_MOVE("i:3100", "default_junk", nil); m.BaganatorTick(); SENT = sent
+  BG().custom_categories["9"] = nil
+  return "Anna: scope + missing category ok, later upgrades kept to herself"
 end''')
 deliver(take(A), B, "Anna-Smith")
 run(B, bmod, r'''function(m)

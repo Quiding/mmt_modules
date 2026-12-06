@@ -10,6 +10,7 @@
 --     with a copy); a 1 s check of the table (and a full compare every 5 s)
 --     sends the difference: QBG:+i:2589=default_junk;-i:2589=default_other
 --   * changes from the team: written into that table, then the refresh.
+-- Categories each character keeps for itself (LOCAL: Pawn Compare's "Later upgrades") are left out.
 -- Categories go by key for Baganator's own ("default_junk") and by name for
 -- custom ones ("c:<name>", %XX escaped): their keys differ per character.
 -- Whole setup: Baganator's own import (Baganator.API.ImportString) with an
@@ -49,12 +50,20 @@ mod.BaganatorProfile = Profile
 local function Esc(s) return (s:gsub("[%%;=,:]", function(c) return ("%%%02X"):format(c:byte()) end)) end
 local function Unesc(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
 
--- category key here -> the name the team knows it by
+-- categories each character keeps for itself: never sent, never taken
+-- ("Later upgrades": Pawn Compare's, this character's own upgrades)
+local LOCAL = { ["Later upgrades"] = true }
+local function IsLocal(p, src)
+    local c = type(src) == "string" and type(p.custom_categories) == "table" and p.custom_categories[src]
+    return type(c) == "table" and LOCAL[c.name] and true or false
+end
+
+-- category key here -> the name the team knows it by (nil: not shared)
 local function CatId(p, src)
     if type(src) ~= "string" then return nil end
     if src:match("^default_") then return src end
     local c = type(p.custom_categories) == "table" and p.custom_categories[src]
-    if type(c) == "table" and type(c.name) == "string" then return "c:" .. Esc(c.name) end
+    if type(c) == "table" and type(c.name) == "string" and not LOCAL[c.name] then return "c:" .. Esc(c.name) end
 end
 
 -- and back (a custom one shown in the bags wins over a stale copy)
@@ -207,7 +216,9 @@ local function Apply(from, ops)
     for _, op in ipairs(ops) do
         local sign, item, id = op[1], op[2], op[3]
         local src = FindSrc(p, id)
-        if not src then
+        if src and IsLocal(p, src) then
+            -- (a team member on an older version: their own later upgrades aren't ours)
+        elseif not src then
             if not bg.missing[id] then
                 bg.missing[id] = true
                 MMT.Print("Quality of life: %s puts items into the Baganator category \"%s\", which this character doesn't have.", MMT.FullDisplay(from), CatName(id))
@@ -216,7 +227,7 @@ local function Apply(from, ops)
             if take(src, item) then n = n + 1 end
         else
             -- like Baganator: an item is in one category only
-            for s in pairs(mods) do if s ~= src then take(s, item) end end
+            for s in pairs(mods) do if s ~= src and not IsLocal(p, s) then take(s, item) end end
             if type(mods[src]) ~= "table" then mods[src] = {} end
             mods[src].addedItems = mods[src].addedItems or {}
             if not mods[src].addedItems[item] then
@@ -449,7 +460,7 @@ local function ExportTable(p)
     for src, m in pairs(p.category_modifications or {}) do
         if type(m) == "table" then
             local items, pets, hideIn = {}, {}, {}
-            for item in pairs(m.addedItems or {}) do
+            for item in pairs(not IsLocal(p, src) and m.addedItems or {}) do
                 local t, id = item:match("^(.):(%d+)$")
                 if t == "i" then items[#items + 1] = tonumber(id) elseif t == "p" then pets[#pets + 1] = tonumber(id) end
             end
